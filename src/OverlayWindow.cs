@@ -17,6 +17,7 @@ namespace CornerHud
         private const int HotkeyMessage = 0x0312;
         private const int DpiChangedMessage = 0x02E0;
         private const uint Modifiers = 0x0002 | 0x0004 | 0x4000; // Ctrl, Shift, and no auto-repeat.
+        private const string HideShortcut = "Ctrl + Shift + F8";
         private readonly NetworkSampler network;
         private readonly FrameRateSampler fps;
         private readonly HardwareSampler hardware = new HardwareSampler();
@@ -32,6 +33,7 @@ namespace CornerHud
         private bool right;
         private bool bottom;
         private bool detail;
+        private bool hideShortcutAvailable;
         private bool disposing;
         private string connectionKey;
         private Task<Sample> pending;
@@ -53,7 +55,7 @@ namespace CornerHud
             DoubleBuffered = true;
             screenName = Screen.FromPoint(Cursor.Position).DeviceName;
 
-            showItem = new ToolStripMenuItem("Show or hide  (Ctrl+Shift+F8)", null, delegate { ToggleVisible(); });
+            showItem = new ToolStripMenuItem("Show or hide  (" + HideShortcut + ")", null, delegate { ToggleVisible(); });
             detailItem = new ToolStripMenuItem("Network detail  (Ctrl+Shift+F9)", null, delegate { ToggleDetail(); }) { Checked = detail };
             menu.Items.Add(showItem);
             menu.Items.Add(detailItem);
@@ -95,8 +97,11 @@ namespace CornerHud
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            if (!RegisterHotKey(Handle, ToggleId, Modifiers, (uint)Keys.F8) && showItem != null)
-                showItem.Text = "Show or hide  (shortcut unavailable)";
+            hideShortcutAvailable = RegisterHotKey(Handle, ToggleId, Modifiers, (uint)Keys.F8);
+            if (showItem != null)
+                showItem.Text = hideShortcutAvailable
+                    ? "Show or hide  (" + HideShortcut + ")"
+                    : "Show or hide  (shortcut unavailable)";
             if (!RegisterHotKey(Handle, DetailId, Modifiers, (uint)Keys.F9) && detailItem != null)
                 detailItem.Text = "Network detail  (shortcut unavailable)";
         }
@@ -225,7 +230,7 @@ namespace CornerHud
         {
             base.OnPaint(e);
             e.Graphics.ScaleTransform(scale, scale);
-            view.Draw(e.Graphics, history, detail, fps.Status);
+            view.Draw(e.Graphics, history, detail, fps.Status, hideShortcutAvailable ? HideShortcut : "Use tray icon");
         }
 
         protected override void Dispose(bool disposingManaged)

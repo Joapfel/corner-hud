@@ -10,8 +10,9 @@ namespace CornerHud
     internal sealed class HudView : IDisposable
     {
         public const int Width = 336;
-        public const int CompactHeight = 146;
-        public const int DetailHeight = 420;
+        private const int ShortcutFooterHeight = 24;
+        public const int CompactHeight = 146 + ShortcutFooterHeight;
+        public const int DetailHeight = 420 + ShortcutFooterHeight;
         private const double HistorySeconds = 60;
         public static readonly Color Background = Color.FromArgb(18, 28, 35);
         private static readonly Color Border = Color.FromArgb(75, 93, 101);
@@ -30,7 +31,7 @@ namespace CornerHud
             FormatFlags = StringFormatFlags.NoWrap
         };
 
-        public void Draw(Graphics g, IList<Sample> history, bool detail, string fpsStatus)
+        public void Draw(Graphics g, IList<Sample> history, bool detail, string fpsStatus, string hideHint)
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
@@ -44,6 +45,11 @@ namespace CornerHud
             DrawTraffic(g, current.Network);
             if (detail)
                 DrawDetails(g, history, current, fpsStatus);
+
+            int footer = height - ShortcutFooterHeight;
+            Rule(g, footer);
+            Text(g, "Hide overlay", small, Muted, 13, footer + 5);
+            Right(g, hideHint, value, TextColor, 320, footer + 4);
         }
 
         private void DrawPerformance(Graphics g, Sample current)

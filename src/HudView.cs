@@ -10,9 +10,11 @@ namespace CornerHud
     internal sealed class HudView : IDisposable
     {
         public const int Width = 336;
-        private const int ShortcutFooterHeight = 42;
-        public const int CompactHeight = 146 + ShortcutFooterHeight;
-        public const int DetailHeight = 420 + ShortcutFooterHeight;
+        private const int CompactBodyHeight = 146;
+        private const int DetailBodyHeight = 420;
+        private const int ProgramHeaderHeight = 25;
+        private const int ProgramRowHeight = 16;
+        private const int ShortcutFooterHeight = 78;
         private const double HistorySeconds = 60;
         public static readonly Color Background = Color.FromArgb(18, 28, 35);
         private static readonly Color Border = Color.FromArgb(75, 93, 101);
@@ -30,26 +32,48 @@ namespace CornerHud
             Alignment = StringAlignment.Far,
             FormatFlags = StringFormatFlags.NoWrap
         };
+        private readonly StringFormat programName = new StringFormat
+        {
+            Trimming = StringTrimming.EllipsisCharacter,
+            FormatFlags = StringFormatFlags.NoWrap
+        };
 
-        public void Draw(Graphics g, IList<Sample> history, bool detail, string fpsStatus, string hideHint, string detailHint)
+        public static int Height(OverlayMode mode)
+        {
+            return (mode == OverlayMode.Compact ? CompactBodyHeight
+                : DetailBodyHeight + ProgramHeaderHeight + ProgramLimit(mode) * ProgramRowHeight + 4) + ShortcutFooterHeight;
+        }
+
+        private static int ProgramLimit(OverlayMode mode)
+        {
+            return mode == OverlayMode.Programs ? 10 : 3;
+        }
+
+        public void Draw(Graphics g, IList<Sample> history, OverlayMode mode, string fpsStatus,
+            string hideHint, string detailHint, string programsHint, string cornerHint)
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             Sample current = history.Count == 0 ? new Sample() : history[history.Count - 1];
-            int height = detail ? DetailHeight : CompactHeight;
+            int height = Height(mode);
             using (GraphicsPath shape = Outline(Width - 1, height - 1, 10))
             using (var border = new Pen(Border))
                 g.DrawPath(border, shape);
 
             DrawPerformance(g, current);
             DrawTraffic(g, current.Network);
-            if (detail)
+            if (mode != OverlayMode.Compact)
+            {
                 DrawDetails(g, history, current, fpsStatus);
+                DrawPrograms(g, current.ProgramTraffic, ProgramLimit(mode));
+            }
 
             int footer = height - ShortcutFooterHeight;
             Rule(g, footer);
             DrawShortcut(g, "Hide overlay", hideHint, footer + 4);
-            DrawShortcut(g, detail ? "Collapse network detail" : "Expand network detail", detailHint, footer + 22);
+            DrawShortcut(g, mode == OverlayMode.Compact ? "Expand network detail" : "Collapse network detail", detailHint, footer + 22);
+            DrawShortcut(g, mode == OverlayMode.Programs ? "Show up to 3 programs" : "Show up to 10 programs", programsHint, footer + 40);
+            DrawShortcut(g, "Move to next corner", cornerHint, footer + 58);
         }
 
         private void DrawShortcut(Graphics g, string action, string shortcut, int y)
@@ -124,6 +148,31 @@ namespace CornerHud
                 ? network.RouterStatus
                 : current.Fps.HasValue ? "PC adapter includes local transfers." : fpsStatus;
             Text(g, note, small, Muted, 13, 404);
+        }
+
+        private void DrawPrograms(Graphics g, ProgramTrafficSnapshot traffic, int limit)
+        {
+            Rule(g, DetailBodyHeight);
+            Text(g, "Top " + limit + " programs", label, TextColor, 13, DetailBodyHeight + 5);
+            Right(g, "↓ Down", small, Muted, 222, DetailBodyHeight + 7);
+            Right(g, "↑ Up", small, Muted, 320, DetailBodyHeight + 7);
+            int y = DetailBodyHeight + ProgramHeaderHeight;
+            if (traffic == null || traffic.Status != null)
+            {
+                Text(g, traffic == null ? "Collecting program traffic…" : traffic.Status, small, Muted, 13, y);
+                return;
+            }
+
+            using (var nameBrush = new SolidBrush(TextColor))
+            {
+                for (int i = 0; i < Math.Min(limit, traffic.Programs.Length); i++, y += ProgramRowHeight)
+                {
+                    ProgramRate program = traffic.Programs[i];
+                    g.DrawString(program.Name, small, nameBrush, new RectangleF(13, y + 1, 132, ProgramRowHeight), programName);
+                    Right(g, FormatRate(program.Rate.Down), value, TextColor, 222, y);
+                    Right(g, FormatRate(program.Rate.Up), value, TextColor, 320, y);
+                }
+            }
         }
 
         private void Usage(Graphics g, string device, Bytes totals, int y)
@@ -281,6 +330,7 @@ namespace CornerHud
             value.Dispose();
             large.Dispose();
             rightAlign.Dispose();
+            programName.Dispose();
         }
     }
 }

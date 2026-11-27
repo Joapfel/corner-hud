@@ -14,14 +14,22 @@ namespace CornerHud
     {
         private const int ToggleId = 1;
         private const int DetailId = 2;
+        private const int ProgramsId = 3;
+        private const int CornerId = 4;
         private const int HotkeyMessage = 0x0312;
         private const int DpiChangedMessage = 0x02E0;
         private const uint Modifiers = 0x0002 | 0x0004 | 0x4000; // Ctrl, Shift, and no auto-repeat.
         private const string HideShortcut = "Ctrl + Shift + F8";
         private const string DetailShortcut = "Ctrl + Shift + F9";
+        private const string ProgramsShortcut = "Ctrl + Shift + F10";
+        private const string CornerShortcut = "Ctrl + Shift + F11";
+        private const string TrayHint = "Use tray menu";
+        private enum Corner { TopLeft, TopRight, BottomRight, BottomLeft }
+
         private readonly NetworkSampler network;
         private readonly FrameRateSampler fps;
         private readonly HardwareSampler hardware = new HardwareSampler();
+        private readonly ProgramTrafficSampler programs = new ProgramTrafficSampler();
         private readonly Stopwatch clock = Stopwatch.StartNew();
         private readonly Timer timer = new Timer { Interval = 1000 };
         private readonly HudView view = new HudView();
@@ -30,12 +38,15 @@ namespace CornerHud
         private readonly ContextMenuStrip menu = new ContextMenuStrip();
         private readonly ToolStripMenuItem showItem;
         private readonly ToolStripMenuItem detailItem;
+        private readonly ToolStripMenuItem programsItem;
+        private readonly ToolStripMenuItem cornerItem;
         private string screenName;
-        private bool right;
-        private bool bottom;
-        private bool detail;
+        private Corner corner;
+        private OverlayMode mode;
         private bool hideShortcutAvailable;
         private bool detailShortcutAvailable;
+        private bool programsShortcutAvailable;
+        private bool cornerShortcutAvailable;
         private bool disposing;
         private string connectionKey;
         private Task<Sample> pending;
@@ -43,7 +54,7 @@ namespace CornerHud
 
         public OverlayWindow(string presentMon, IPAddress router, bool detail)
         {
-            this.detail = detail;
+            mode = detail ? OverlayMode.Detail : OverlayMode.Compact;
             network = new NetworkSampler(router);
             fps = new FrameRateSampler(presentMon);
             Text = "Corner HUD";
@@ -59,13 +70,17 @@ namespace CornerHud
 
             showItem = new ToolStripMenuItem("Show or hide  (" + HideShortcut + ")", null, delegate { ToggleVisible(); });
             detailItem = new ToolStripMenuItem("Network detail  (" + DetailShortcut + ")", null, delegate { ToggleDetail(); }) { Checked = detail };
+            programsItem = new ToolStripMenuItem("Show up to 10 programs  (" + ProgramsShortcut + ")", null, delegate { TogglePrograms(); });
+            cornerItem = new ToolStripMenuItem("Move to next corner  (" + CornerShortcut + ")", null, delegate { NextCorner(); });
             menu.Items.Add(showItem);
             menu.Items.Add(detailItem);
+            menu.Items.Add(programsItem);
             var position = new ToolStripMenuItem("Position");
-            position.DropDownItems.Add("Top left", null, delegate { SetCorner(false, false); });
-            position.DropDownItems.Add("Top right", null, delegate { SetCorner(true, false); });
-            position.DropDownItems.Add("Bottom left", null, delegate { SetCorner(false, true); });
-            position.DropDownItems.Add("Bottom right", null, delegate { SetCorner(true, true); });
+            position.DropDownItems.Add(cornerItem);
+            position.DropDownItems.Add("Top left", null, delegate { SetCorner(Corner.TopLeft); });
+            position.DropDownItems.Add("Top right", null, delegate { SetCorner(Corner.TopRight); });
+            position.DropDownItems.Add("Bottom right", null, delegate { SetCorner(Corner.BottomRight); });
+            position.DropDownItems.Add("Bottom left", null, delegate { SetCorner(Corner.BottomLeft); });
             menu.Items.Add(position);
             menu.Items.Add("Next monitor", null, delegate { NextMonitor(); });
             menu.Items.Add(new ToolStripSeparator());
@@ -99,22 +114,26 @@ namespace CornerHud
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            hideShortcutAvailable = RegisterHotKey(Handle, ToggleId, Modifiers, (uint)Keys.F8);
-            if (showItem != null)
-                showItem.Text = hideShortcutAvailable
-                    ? "Show or hide  (" + HideShortcut + ")"
-                    : "Show or hide  (shortcut unavailable)";
-            detailShortcutAvailable = RegisterHotKey(Handle, DetailId, Modifiers, (uint)Keys.F9);
-            if (detailItem != null)
-                detailItem.Text = detailShortcutAvailable
-                    ? "Network detail  (" + DetailShortcut + ")"
-                    : "Network detail  (shortcut unavailable)";
+            hideShortcutAvailable = RegisterShortcut(ToggleId, Keys.F8, showItem, "Show or hide", HideShortcut);
+            detailShortcutAvailable = RegisterShortcut(DetailId, Keys.F9, detailItem, "Network detail", DetailShortcut);
+            programsShortcutAvailable = RegisterShortcut(ProgramsId, Keys.F10, programsItem, "Show up to 10 programs", ProgramsShortcut);
+            cornerShortcutAvailable = RegisterShortcut(CornerId, Keys.F11, cornerItem, "Move to next corner", CornerShortcut);
+        }
+
+        private bool RegisterShortcut(int id, Keys key, ToolStripMenuItem item, string action, string shortcut)
+        {
+            bool available = RegisterHotKey(Handle, id, Modifiers, (uint)key);
+            if (item != null)
+                item.Text = action + "  (" + (available ? shortcut : "shortcut unavailable") + ")";
+            return available;
         }
 
         protected override void OnHandleDestroyed(EventArgs e)
         {
             UnregisterHotKey(Handle, ToggleId);
             UnregisterHotKey(Handle, DetailId);
+            UnregisterHotKey(Handle, ProgramsId);
+            UnregisterHotKey(Handle, CornerId);
             base.OnHandleDestroyed(e);
         }
 
@@ -127,6 +146,10 @@ namespace CornerHud
                     ToggleVisible();
                 else if (id == DetailId)
                     ToggleDetail();
+                else if (id == ProgramsId)
+                    TogglePrograms();
+                else if (id == CornerId)
+                    NextCorner();
                 return;
             }
             base.WndProc(ref message);
@@ -147,18 +170,33 @@ namespace CornerHud
 
         internal void ToggleDetail()
         {
-            detail = !detail;
-            detailItem.Checked = detail;
+            SetMode(mode == OverlayMode.Compact ? OverlayMode.Detail : OverlayMode.Compact);
+        }
+
+        private void TogglePrograms()
+        {
+            SetMode(mode == OverlayMode.Programs ? OverlayMode.Detail : OverlayMode.Programs);
+        }
+
+        private void SetMode(OverlayMode next)
+        {
+            mode = next;
+            detailItem.Checked = mode != OverlayMode.Compact;
+            programsItem.Checked = mode == OverlayMode.Programs;
             Place();
             if (!Visible)
                 Show();
             Invalidate();
         }
 
-        private void SetCorner(bool placeRight, bool placeBottom)
+        private void NextCorner()
         {
-            right = placeRight;
-            bottom = placeBottom;
+            SetCorner((Corner)(((int)corner + 1) % 4));
+        }
+
+        private void SetCorner(Corner next)
+        {
+            corner = next;
             Place();
         }
 
@@ -174,12 +212,15 @@ namespace CornerHud
         {
             Screen screen = Array.Find(Screen.AllScreens, item => item.DeviceName == screenName) ?? Screen.PrimaryScreen;
             Rectangle area = screen.WorkingArea;
-            if (IsHandleCreated)
-                scale = Math.Max(96, GetDpiForWindow(Handle)) / 96f;
+            int viewHeight = HudView.Height(mode);
+            float dpiScale = IsHandleCreated ? Math.Max(96, GetDpiForWindow(Handle)) / 96f : 1;
+            scale = Math.Min(dpiScale, Math.Min(area.Width / (HudView.Width + 28f), area.Height / (viewHeight + 28f)));
 
             int width = (int)Math.Round(HudView.Width * scale);
-            int height = (int)Math.Round((detail ? HudView.DetailHeight : HudView.CompactHeight) * scale);
+            int height = (int)Math.Round(viewHeight * scale);
             int margin = (int)Math.Round(14 * scale);
+            bool right = corner == Corner.TopRight || corner == Corner.BottomRight;
+            bool bottom = corner == Corner.BottomRight || corner == Corner.BottomLeft;
             int x = right ? area.Right - width - margin : area.Left + margin;
             int y = bottom ? area.Bottom - height - margin : area.Top + margin;
             SetBounds(Math.Max(area.Left, x), Math.Max(area.Top, y), width, height);
@@ -200,9 +241,11 @@ namespace CornerHud
 
             try
             {
+                bool measurePrograms = Visible && mode != OverlayMode.Compact;
                 pending = Task.Run(async () =>
                 {
                     var sample = new Sample { Cpu = hardware.ReadCpu(), Gpu = hardware.ReadGpu(), Fps = fps.Read() };
+                    sample.ProgramTraffic = programs.Read(measurePrograms);
                     sample.Network = await network.ReadAsync().ConfigureAwait(false);
                     sample.Time = clock.Elapsed.TotalSeconds;
                     return sample;
@@ -235,9 +278,11 @@ namespace CornerHud
         {
             base.OnPaint(e);
             e.Graphics.ScaleTransform(scale, scale);
-            view.Draw(e.Graphics, history, detail, fps.Status,
+            view.Draw(e.Graphics, history, mode, fps.Status,
                 hideShortcutAvailable ? HideShortcut : "Use tray icon",
-                detailShortcutAvailable ? DetailShortcut : "Use tray menu");
+                detailShortcutAvailable ? DetailShortcut : TrayHint,
+                programsShortcutAvailable ? ProgramsShortcut : TrayHint,
+                cornerShortcutAvailable ? CornerShortcut : TrayHint);
         }
 
         protected override void Dispose(bool disposingManaged)
@@ -248,6 +293,7 @@ namespace CornerHud
                 timer.Dispose();
                 tray.Dispose();
                 menu.Dispose();
+                programs.Dispose();
                 fps.Dispose();
                 view.Dispose();
 

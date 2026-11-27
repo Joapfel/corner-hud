@@ -49,6 +49,8 @@ namespace CornerHud
         }
     }
 
+    internal enum OverlayMode { Compact, Detail, Programs }
+
     internal sealed class Traffic
     {
         public readonly double Down;
@@ -111,5 +113,6 @@ namespace CornerHud
         public double? Gpu;
         public double? Fps;
         public NetworkSample Network = new NetworkSample();
+        public ProgramTrafficSnapshot ProgramTraffic;
     }
 }

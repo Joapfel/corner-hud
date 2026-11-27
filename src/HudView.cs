@@ -9,10 +9,11 @@ namespace CornerHud
 {
     internal sealed class HudView : IDisposable
     {
-        public const int Width = 336;
+        private const int CompactWidth = 336;
+        private const int DetailWidth = 410;
         private const int CompactBodyHeight = 146;
         private const int DetailBodyHeight = 420;
-        private const int ProgramHeaderHeight = 44;
+        private const int ProgramHeaderHeight = 60;
         private const int ProgramRowHeight = 16;
         private const int ShortcutFooterHeight = 96;
         private const double HistorySeconds = 60;
@@ -37,6 +38,12 @@ namespace CornerHud
             Trimming = StringTrimming.EllipsisCharacter,
             FormatFlags = StringFormatFlags.NoWrap
         };
+        private int right;
+
+        public static int Width(OverlayMode mode)
+        {
+            return mode == OverlayMode.Compact ? CompactWidth : DetailWidth;
+        }
 
         public static int Height(OverlayMode mode)
         {
@@ -55,8 +62,10 @@ namespace CornerHud
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             Sample current = history.Count == 0 ? new Sample() : history[history.Count - 1];
+            int width = Width(mode);
             int height = Height(mode);
-            using (GraphicsPath shape = Outline(Width - 1, height - 1, 10))
+            right = width - 16;
+            using (GraphicsPath shape = Outline(width - 1, height - 1, 10))
             using (var border = new Pen(Border))
                 g.DrawPath(border, shape);
 
@@ -80,7 +89,7 @@ namespace CornerHud
         private void DrawShortcut(Graphics g, string action, string shortcut, int y)
         {
             Text(g, action, small, Muted, 13, y + 1);
-            Right(g, shortcut, value, TextColor, 320, y);
+            Right(g, shortcut, value, TextColor, right, y);
         }
 
         private void DrawPerformance(Graphics g, Sample current)
@@ -95,21 +104,22 @@ namespace CornerHud
         private void Meter(Graphics g, string name, double? usage, int y)
         {
             Text(g, name, small, Muted, 153, y);
-            Right(g, usage.HasValue ? Number(usage, "0") + "%" : "—", value, TextColor, 319, y - 2);
+            Right(g, usage.HasValue ? Number(usage, "0") + "%" : "—", value, TextColor, right - 1, y - 2);
             using (var track = new SolidBrush(Grid))
             using (var fill = new SolidBrush(Wan))
             {
-                g.FillRectangle(track, 156, y + 15, 161, 3);
+                int meterWidth = right - 159;
+                g.FillRectangle(track, 156, y + 15, meterWidth, 3);
                 if (usage.HasValue)
-                    g.FillRectangle(fill, 156, y + 15, (float)(161 * usage.Value / 100), 3);
+                    g.FillRectangle(fill, 156, y + 15, (float)(meterWidth * usage.Value / 100), 3);
             }
         }
 
         private void DrawTraffic(Graphics g, NetworkSample current)
         {
             Text(g, "Network", small, Muted, 13, 72);
-            Right(g, "↓ Down", small, Muted, 222, 72);
-            Right(g, "↑ Up", small, Muted, 320, 72);
+            Right(g, "↓ Down", small, Muted, right - 98, 72);
+            Right(g, "↑ Up", small, Muted, right, 72);
             TrafficRow(g, "Router WAN", current.Router, Wan, false, 92);
             TrafficRow(g, "This PC", current.Pc, Pc, true, 116);
         }
@@ -119,19 +129,19 @@ namespace CornerHud
             using (Pen mark = SeriesPen(color, dashed))
                 g.DrawLine(mark, 16, y + 8, 29, y + 8);
             Text(g, name, label, TextColor, 35, y);
-            Right(g, FormatRate(GetRate(rates, true)), value, TextColor, 222, y);
-            Right(g, FormatRate(GetRate(rates, false)), value, TextColor, 320, y);
+            Right(g, FormatRate(GetRate(rates, true)), value, TextColor, right - 98, y);
+            Right(g, FormatRate(GetRate(rates, false)), value, TextColor, right, y);
         }
 
         private void DrawDetails(Graphics g, IList<Sample> history, Sample current, string fpsStatus)
         {
             Rule(g, 144);
             Text(g, "Last 60 seconds", label, TextColor, 13, 151);
-            Right(g, "Shared scale per chart", small, Muted, 320, 153);
+            Right(g, "Shared scale per chart", small, Muted, right, 153);
             Chart(g, history, current.Time, true, 175);
             Chart(g, history, current.Time, false, 245);
             Text(g, "−60s", small, Muted, 14, 305);
-            Right(g, "Now", small, Muted, 319, 305);
+            Right(g, "Now", small, Muted, right - 1, 305);
             Rule(g, 324);
 
             NetworkSample network = current.Network;
@@ -139,9 +149,9 @@ namespace CornerHud
                 network.RouterPingMs.Value == 0 ? "<1 ms" : network.RouterPingMs.Value + " ms";
             Text(g, "Router ping " + ping, small, Muted, 13, 332);
             Right(g, "PC link " + (network.LinkMbps > 0 ? network.LinkMbps.ToString("N0") + " Mb/s" : "—"),
-                small, Muted, 320, 332);
+                small, Muted, right, 332);
             Text(g, "Today · while HUD runs", small, Muted, 13, 352);
-            Right(g, "Down / Up", small, Muted, 320, 352);
+            Right(g, "Down / Up", small, Muted, right, 352);
             Usage(g, "Router", network.RouterToday, 369);
             Usage(g, "PC adapter", network.PcToday, 386);
 
@@ -155,14 +165,17 @@ namespace CornerHud
         {
             Rule(g, DetailBodyHeight);
             Text(g, "Top " + limit + " programs", label, TextColor, 13, DetailBodyHeight + 5);
-            Right(g, "Ranked by " + ranking, small, Wan, 320, DetailBodyHeight + 7);
-            int header = DetailBodyHeight + 25;
+            string rankName = ranking == ProgramRanking.InternetTotal ? "Internet total" : ranking.ToString();
+            Right(g, "Ranked by " + rankName, small, Wan, right, DetailBodyHeight + 7);
+            Text(g, "Internet totals since launch", small, Muted, 13, DetailBodyHeight + 24);
+            int header = DetailBodyHeight + 41;
             Text(g, "Program", small, Muted, 13, header);
-            Right(g, "CPU", small, ranking == ProgramRanking.CPU ? Wan : Muted, 141, header);
-            Right(g, "GPU", small, ranking == ProgramRanking.GPU ? Wan : Muted, 218, header);
+            Right(g, "CPU", small, ranking == ProgramRanking.CPU ? Wan : Muted, 143, header);
+            Right(g, "GPU", small, ranking == ProgramRanking.GPU ? Wan : Muted, 224, header);
             Color networkHeading = ranking == ProgramRanking.Network ? Wan : Muted;
-            Right(g, "↓ Mb/s", small, networkHeading, 266, header);
-            Right(g, "↑ Mb/s", small, networkHeading, 320, header);
+            Right(g, "↓ Mb/s", small, networkHeading, 273, header);
+            Right(g, "↑ Mb/s", small, networkHeading, 321, header);
+            Right(g, "Internet total", small, ranking == ProgramRanking.InternetTotal ? Wan : Muted, right, header);
 
             int y = DetailBodyHeight + ProgramHeaderHeight;
             ProgramActivity[] rows = activity == null ? null : activity.Rows(ranking);
@@ -177,16 +190,29 @@ namespace CornerHud
                 for (int i = 0; i < Math.Min(limit, rows.Length); i++, y += ProgramRowHeight)
                 {
                     ProgramActivity program = rows[i];
-                    g.DrawString(program.Name, small, nameBrush, new RectangleF(13, y + 1, 94, ProgramRowHeight), programName);
-                    Right(g, FormatPercent(program.Cpu), small, TextColor, 141, y + 1);
+                    g.DrawString(program.Name, small, nameBrush, new RectangleF(13, y + 1, 96, ProgramRowHeight), programName);
+                    Right(g, FormatPercent(program.Cpu), small, TextColor, 143, y + 1);
                     string gpu = FormatPercent(program.Gpu);
                     if (program.GpuEngine != null)
                         gpu += " " + program.GpuEngine;
-                    Right(g, gpu, small, TextColor, 218, y + 1);
-                    Right(g, RateNumber(GetRate(program.Network, true)), value, TextColor, 266, y);
-                    Right(g, RateNumber(GetRate(program.Network, false)), value, TextColor, 320, y);
+                    Right(g, gpu, small, TextColor, 224, y + 1);
+                    Right(g, RateNumber(GetRate(program.Network, true)), value, TextColor, 273, y);
+                    Right(g, RateNumber(GetRate(program.Network, false)), value, TextColor, 321, y);
+                    Right(g, FormatProgramBytes(program.InternetTotal), value, TextColor, right, y);
                 }
             }
+        }
+
+        private static string FormatProgramBytes(ulong? total)
+        {
+            if (!total.HasValue)
+                return "—";
+            ulong bytes = total.Value;
+            if (bytes < 1000)
+                return bytes.ToString(CultureInfo.InvariantCulture) + " B";
+            if (bytes < 1000000)
+                return (bytes / 1e3).ToString("0.#", CultureInfo.InvariantCulture) + " KB";
+            return FormatBytes(bytes);
         }
 
         private static string FormatPercent(double? percent)
@@ -198,7 +224,7 @@ namespace CornerHud
         {
             Text(g, device, small, TextColor, 13, y);
             string data = totals == null ? "—" : FormatBytes(totals.Down) + " / " + FormatBytes(totals.Up);
-            Right(g, data, small, TextColor, 320, y);
+            Right(g, data, small, TextColor, right, y);
         }
 
         private void Chart(Graphics g, IList<Sample> history, double now, bool download, int y)
@@ -213,9 +239,9 @@ namespace CornerHud
             }
             double scale = ChartScale(peak);
             Text(g, download ? "Download" : "Upload", small, TextColor, 13, y);
-            Right(g, scale.ToString("0.##", CultureInfo.InvariantCulture) + " Mb/s", small, Muted, 320, y);
+            Right(g, scale.ToString("0.##", CultureInfo.InvariantCulture) + " Mb/s", small, Muted, right, y);
 
-            var plot = new RectangleF(16, y + 17, 303, 39);
+            var plot = new RectangleF(16, y + 17, right - 17, 39);
             using (var grid = new Pen(Grid))
             {
                 for (int tick = 0; tick <= 2; tick++)
@@ -317,10 +343,10 @@ namespace CornerHud
             return number.HasValue ? number.Value.ToString(format, CultureInfo.InvariantCulture) : "—";
         }
 
-        private static void Rule(Graphics g, int y)
+        private void Rule(Graphics g, int y)
         {
             using (var pen = new Pen(Grid))
-                g.DrawLine(pen, 16, y, 319, y);
+                g.DrawLine(pen, 16, y, right - 1, y);
         }
 
         private static void Text(Graphics g, string text, Font font, Color color, float x, float y)

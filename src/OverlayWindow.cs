@@ -190,7 +190,8 @@ namespace CornerHud
         private void NextRanking()
         {
             ranking = ranking == ProgramRanking.Network ? ProgramRanking.CPU
-                : ranking == ProgramRanking.CPU ? ProgramRanking.GPU : ProgramRanking.Network;
+                : ranking == ProgramRanking.CPU ? ProgramRanking.GPU
+                : ranking == ProgramRanking.GPU ? ProgramRanking.InternetTotal : ProgramRanking.Network;
             if (mode == OverlayMode.Compact || !Visible)
                 SetMode(mode == OverlayMode.Compact ? OverlayMode.Detail : mode);
             else
@@ -231,11 +232,12 @@ namespace CornerHud
         {
             Screen screen = Array.Find(Screen.AllScreens, item => item.DeviceName == screenName) ?? Screen.PrimaryScreen;
             Rectangle area = screen.WorkingArea;
+            int viewWidth = HudView.Width(mode);
             int viewHeight = HudView.Height(mode);
             float dpiScale = IsHandleCreated ? Math.Max(96, GetDpiForWindow(Handle)) / 96f : 1;
-            scale = Math.Min(dpiScale, Math.Min(area.Width / (HudView.Width + 28f), area.Height / (viewHeight + 28f)));
+            scale = Math.Min(dpiScale, Math.Min(area.Width / (viewWidth + 28f), area.Height / (viewHeight + 28f)));
 
-            int width = (int)Math.Round(HudView.Width * scale);
+            int width = (int)Math.Round(viewWidth * scale);
             int height = (int)Math.Round(viewHeight * scale);
             int margin = (int)Math.Round(14 * scale);
             bool right = corner == Corner.TopRight || corner == Corner.BottomRight;
@@ -265,18 +267,15 @@ namespace CornerHud
                 {
                     var gpuProcesses = measurePrograms ? new List<ProcessGpuUsage>() : null;
                     var sample = new Sample { Cpu = hardware.ReadCpu(), Gpu = hardware.ReadGpu(gpuProcesses), Fps = fps.Read() };
+                    var traffic = programs.Read(measurePrograms);
                     if (measurePrograms)
                     {
                         var loads = programHardware.Read(gpuProcesses);
-                        var traffic = programs.Read(true);
                         if (traffic != null)
                             sample.Programs = new ProgramActivitySnapshot(loads, sample.Gpu.HasValue, traffic);
                     }
                     else
-                    {
                         programHardware.Reset();
-                        programs.Read(false);
-                    }
                     sample.Network = await network.ReadAsync().ConfigureAwait(false);
                     sample.Time = clock.Elapsed.TotalSeconds;
                     return sample;

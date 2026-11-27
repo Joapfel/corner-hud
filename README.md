@@ -21,7 +21,7 @@ For FPS, download the standalone Windows x64 console executable from [PresentMon
 
 | Control | Action |
 | --- | --- |
-| Ctrl+Shift+F7 | Cycle the program ranking through Network, CPU, and GPU |
+| Ctrl+Shift+F7 | Cycle the program ranking through Network, CPU, GPU, and Internet total |
 | Ctrl+Shift+F8 | Show or hide the HUD |
 | Ctrl+Shift+F9 | Show or collapse network detail |
 | Ctrl+Shift+F10 | Switch the program list between three and ten rows |
@@ -38,6 +38,7 @@ The overlay is click-through and keeps keyboard focus in the game. True exclusiv
 - **Network detail** shows router ping (the local hop), the adapter's link speed, and today's uploaded and downloaded bytes observed while this HUD instance runs. The totals restart when the app restarts or its network source changes. The chart scale adjusts automatically to measured traffic and is independent of the ISP plan limit.
 - **Top programs** groups processes with the same executable name. CPU usage is a share of the machine's total logical processor capacity. GPU usage is the program's busiest GPU engine, with the engine type shown when available. System and per-program GPU readings share one Windows counter query.
 - **Program network rates** include local network transfers and use a five-second average of IPv4 and IPv6 TCP and UDP events. Loopback traffic is excluded. Network ranking combines upload and download and keeps quiet programs eligible for 30 seconds between transfers. If Windows requires administrator privileges for the network trace, exit the HUD through the notification area and reopen CornerHUD.exe with **Run as administrator**. CPU and GPU rankings remain available where Windows exposes their counters.
+- **Internet total** combines upload and download since Corner HUD started. It counts transfers with a public endpoint outside the PC's local interface subnets. VPNs, proxies, and publicly addressed routed LANs can affect attribution. Rank by Internet total to see programs that transferred data earlier in the session.
 - **GPU** shows the busiest Windows GPU engine across detected adapters. **FPS** uses displayed frames from the foreground app when PresentMon can see them. An em dash means the reading is unavailable or still warming up.
 
-Traffic samples live in memory and are discarded when the app closes. Program tracing runs while an expanded view is visible, and tracks only process attribution and byte counts. The app polls the local router and makes no internet requests.
+Traffic samples live in memory and are discarded when the app closes. Program network tracing runs in compact, expanded, and hidden views so that session totals stay current. The trace checks endpoint scope and retains process attribution and byte counts. The app polls the local router and makes no internet requests.

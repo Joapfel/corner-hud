@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Threading;
 
@@ -21,6 +22,8 @@ namespace CornerHud
         private readonly AutoResetEvent bufferFlushed = new AutoResetEvent(false);
         private readonly object countsLock = new object();
         private Dictionary<int, TransferBytes> counts = new Dictionary<int, TransferBytes>();
+        private volatile InternetEndpoints endpoints;
+        private int topologySample;
         private ulong sessionHandle;
         private ulong consumerHandle = InvalidTraceHandle;
         private IntPtr loggerName;
@@ -31,6 +34,7 @@ namespace CornerHud
             this.name = name;
             callback = OnEvent;
             bufferCallback = OnBuffer;
+            RefreshEndpoints();
         }
 
         public static uint Start(string name, out KernelNetworkTrace trace)
@@ -51,6 +55,9 @@ namespace CornerHud
 
         public Dictionary<int, TransferBytes> TakeCounts()
         {
+            if (unchecked((uint)(Environment.TickCount - topologySample)) >= 5000)
+                RefreshEndpoints();
+
             // A quiet connection may leave a partially filled buffer on the ETW side.
             // Flush before taking a one-second snapshot and allow the consumer to catch up.
             bufferFlushed.Reset();
@@ -161,6 +168,11 @@ namespace CornerHud
             if (pid < 0 || bytes == 0)
                 return;
 
+            InternetEndpoints current = endpoints;
+            bool internet = current != null &&
+                (current.IsPublicOffLink(record.Data, 8, ipv6) ||
+                 current.IsPublicOffLink(record.Data, 8 + addressSize, ipv6));
+
             lock (countsLock)
             {
                 TransferBytes transfer;
@@ -169,8 +181,17 @@ namespace CornerHud
                     transfer.Up += bytes;
                 else
                     transfer.Down += bytes;
+                if (internet)
+                    transfer.Internet += bytes;
                 counts[pid] = transfer;
             }
+        }
+
+        private void RefreshEndpoints()
+        {
+            topologySample = Environment.TickCount;
+            try { endpoints = InternetEndpoints.ReadLocal(); }
+            catch (NetworkInformationException) { }
         }
 
         private static bool IsLoopback(IntPtr data, int offset, bool ipv6)
@@ -251,6 +272,7 @@ namespace CornerHud
         {
             public ulong Down;
             public ulong Up;
+            public ulong Internet;
         }
 
         // These native layouts are for the x64 executable built by build.ps1.

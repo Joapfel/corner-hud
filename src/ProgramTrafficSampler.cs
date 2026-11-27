@@ -8,15 +8,15 @@ namespace CornerHud
 {
     internal sealed class ProgramTrafficSampler : IDisposable
     {
-        private static readonly ProgramTrafficSnapshot Waiting = new ProgramTrafficSnapshot("Collecting program traffic…");
-        private static readonly ProgramTrafficSnapshot Idle = new ProgramTrafficSnapshot("No active program traffic", true);
+        private const string Waiting = "Collecting program traffic…";
         private readonly object gate = new object();
         private readonly string sessionName;
         private readonly Stopwatch clock = Stopwatch.StartNew();
         private readonly Dictionary<int, CachedName> names = new Dictionary<int, CachedName>();
+        private readonly Dictionary<string, ulong> internetTotals = new Dictionary<string, ulong>(StringComparer.OrdinalIgnoreCase);
         private readonly ProgramTrafficHistory history = new ProgramTrafficHistory();
         private KernelNetworkTrace trace;
-        private ProgramTrafficSnapshot unavailable;
+        private string unavailable;
         private double lastSample;
         private bool disposed;
 
@@ -26,54 +26,39 @@ namespace CornerHud
                 sessionName = "CornerHUD-Network-" + self.SessionId;
         }
 
-        public ProgramTrafficSnapshot Read(bool enabled)
+        public ProgramTrafficSnapshot Read(bool includeRows)
         {
             lock (gate)
             {
                 if (disposed)
                     return null;
-                if (!enabled)
-                {
-                    Stop();
-                    unavailable = null;
-                    return null;
-                }
                 if (unavailable != null)
-                    return unavailable;
+                    return includeRows ? new ProgramTrafficSnapshot(unavailable, false, SnapshotTotals()) : null;
 
                 if (trace == null)
                 {
                     uint error = KernelNetworkTrace.Start(sessionName, out trace);
                     if (error != 0)
                     {
-                        unavailable = new ProgramTrafficSnapshot(error == 5 || error == 1314
+                        unavailable = error == 5 || error == 1314
                             ? "Run as administrator for program traffic"
-                            : "Windows network tracing unavailable (" + error + ")");
-                        return unavailable;
+                            : "Windows network tracing unavailable (" + error + ")";
+                        return includeRows ? new ProgramTrafficSnapshot(unavailable, false, SnapshotTotals()) : null;
                     }
                     lastSample = clock.Elapsed.TotalSeconds;
-                    return Waiting;
+                    return includeRows ? new ProgramTrafficSnapshot(Waiting, true, SnapshotTotals()) : null;
                 }
                 if (!trace.IsRunning)
                 {
                     Stop();
-                    unavailable = new ProgramTrafficSnapshot("Network tracing stopped. Reopen this view to retry.");
-                    return unavailable;
+                    unavailable = "Network tracing stopped. Restart Corner HUD to retry.";
+                    return includeRows ? new ProgramTrafficSnapshot(unavailable, false, SnapshotTotals()) : null;
                 }
 
                 Dictionary<int, KernelNetworkTrace.TransferBytes> counts = trace.TakeCounts();
                 double now = clock.Elapsed.TotalSeconds;
                 double start = lastSample;
                 lastSample = now;
-                if (now <= start)
-                    return Waiting;
-                if (now - start >= ProgramTrafficHistory.RetentionSeconds)
-                {
-                    // Bytes buffered across a long pause can't be assigned to the recent window.
-                    history.Clear();
-                    return Waiting;
-                }
-
                 if (names.Count > 256)
                     names.Clear();
                 var grouped = new Dictionary<string, KernelNetworkTrace.TransferBytes>(StringComparer.OrdinalIgnoreCase);
@@ -85,11 +70,33 @@ namespace CornerHud
                     total.Down += entry.Value.Down;
                     total.Up += entry.Value.Up;
                     grouped[name] = total;
+                    if (entry.Value.Internet > 0)
+                    {
+                        ulong internet;
+                        internetTotals.TryGetValue(name, out internet);
+                        internetTotals[name] = internet + entry.Value.Internet;
+                    }
                 }
 
-                ProgramRate[] programs = history.Record(start, now, grouped);
-                return programs.Length == 0 ? Idle : new ProgramTrafficSnapshot(programs);
+                if (now <= start || now - start >= ProgramTrafficHistory.RetentionSeconds)
+                {
+                    // A long wait invalidates the rate window. The captured bytes still count toward the session.
+                    history.Clear();
+                    return includeRows ? new ProgramTrafficSnapshot(Waiting, true, SnapshotTotals()) : null;
+                }
+
+                ProgramRate[] programs = history.Record(start, now, grouped, includeRows);
+                if (!includeRows)
+                    return null;
+                var totals = SnapshotTotals();
+                return programs.Length == 0 ? new ProgramTrafficSnapshot("No active program traffic", true, totals)
+                    : new ProgramTrafficSnapshot(programs, totals);
             }
+        }
+
+        private Dictionary<string, ulong> SnapshotTotals()
+        {
+            return new Dictionary<string, ulong>(internetTotals, StringComparer.OrdinalIgnoreCase);
         }
 
         private string ProcessName(int pid, double now)
@@ -149,7 +156,8 @@ namespace CornerHud
         private readonly Dictionary<string, double> lastActive = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         private double? startedAt;
 
-        public ProgramRate[] Record(double start, double end, Dictionary<string, KernelNetworkTrace.TransferBytes> counts)
+        public ProgramRate[] Record(double start, double end, Dictionary<string, KernelNetworkTrace.TransferBytes> counts,
+            bool includeRows = true)
         {
             if (!startedAt.HasValue)
                 startedAt = start;
@@ -165,6 +173,8 @@ namespace CornerHud
                 intervals.Dequeue();
             foreach (string name in lastActive.Where(entry => end - entry.Value >= RetentionSeconds).Select(entry => entry.Key).ToArray())
                 lastActive.Remove(name);
+            if (!includeRows)
+                return null;
 
             var totals = new Dictionary<string, AveragedBytes>(StringComparer.OrdinalIgnoreCase);
             foreach (Interval interval in intervals)
@@ -217,21 +227,25 @@ namespace CornerHud
     internal sealed class ProgramTrafficSnapshot
     {
         private static readonly ProgramRate[] Empty = new ProgramRate[0];
+        private static readonly IReadOnlyDictionary<string, ulong> NoTotals = new Dictionary<string, ulong>();
         public readonly ProgramRate[] Programs;
         public readonly string Status;
         public readonly bool Available;
+        public readonly IReadOnlyDictionary<string, ulong> InternetTotals;
 
-        public ProgramTrafficSnapshot(string status, bool available = false)
+        public ProgramTrafficSnapshot(string status, bool available = false, IReadOnlyDictionary<string, ulong> internetTotals = null)
         {
             Programs = Empty;
             Status = status;
             Available = available;
+            InternetTotals = internetTotals ?? NoTotals;
         }
 
-        public ProgramTrafficSnapshot(ProgramRate[] programs)
+        public ProgramTrafficSnapshot(ProgramRate[] programs, IReadOnlyDictionary<string, ulong> internetTotals = null)
         {
             Programs = programs;
             Available = true;
+            InternetTotals = internetTotals ?? NoTotals;
         }
     }
 

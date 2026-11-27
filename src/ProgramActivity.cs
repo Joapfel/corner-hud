@@ -7,7 +7,7 @@ using System.Runtime.InteropServices;
 
 namespace CornerHud
 {
-    internal enum ProgramRanking { Network, CPU, GPU }
+    internal enum ProgramRanking { Network, CPU, GPU, InternetTotal }
 
     internal sealed class ProgramHardwareSampler
     {
@@ -188,14 +188,16 @@ namespace CornerHud
         public readonly double? Gpu;
         public readonly string GpuEngine;
         public readonly Traffic Network;
+        public readonly ulong? InternetTotal;
 
-        public ProgramActivity(string name, ProgramLoad load, bool gpuAvailable, Traffic network)
+        public ProgramActivity(string name, ProgramLoad load, bool gpuAvailable, Traffic network, ulong? internetTotal)
         {
             Name = name;
             Cpu = load == null ? null : load.Cpu;
             Gpu = !gpuAvailable ? (double?)null : load == null ? 0 : load.Gpu ?? 0;
             GpuEngine = load == null ? null : load.GpuEngine;
             Network = network;
+            InternetTotal = internetTotal;
         }
     }
 
@@ -206,35 +208,53 @@ namespace CornerHud
         private readonly ProgramActivity[] networkRows;
         private readonly ProgramActivity[] cpuRows;
         private readonly ProgramActivity[] gpuRows;
+        private readonly ProgramActivity[] internetRows;
         private readonly string networkStatus;
+        private readonly bool networkAvailable;
         private readonly bool gpuAvailable;
 
         public ProgramActivitySnapshot(Dictionary<string, ProgramLoad> hardware, bool gpuAvailable, ProgramTrafficSnapshot traffic)
         {
             this.gpuAvailable = gpuAvailable;
             networkStatus = traffic.Status;
+            networkAvailable = traffic.Available;
             var activities = new Dictionary<string, ProgramActivity>(StringComparer.OrdinalIgnoreCase);
             foreach (var item in traffic.Programs)
             {
                 ProgramLoad load;
                 hardware.TryGetValue(item.Name, out load);
-                activities[item.Name] = new ProgramActivity(item.Name, load, gpuAvailable, item.Rate);
+                activities[item.Name] = new ProgramActivity(item.Name, load, gpuAvailable, item.Rate, TotalFor(traffic, item.Name));
             }
             foreach (var item in hardware)
             {
                 if (!activities.ContainsKey(item.Key))
-                    activities.Add(item.Key, new ProgramActivity(item.Key, item.Value, gpuAvailable, traffic.Available ? NoTraffic : null));
+                    activities.Add(item.Key, new ProgramActivity(item.Key, item.Value, gpuAvailable,
+                        traffic.Available ? NoTraffic : null, TotalFor(traffic, item.Key)));
+            }
+            foreach (var total in traffic.InternetTotals)
+            {
+                if (!activities.ContainsKey(total.Key))
+                    activities.Add(total.Key, new ProgramActivity(total.Key, null, gpuAvailable,
+                        traffic.Available ? NoTraffic : null, total.Value));
             }
 
             // Network rows arrive ranked, with recently active programs kept through quiet intervals.
             networkRows = traffic.Programs.Take(MaximumRows).Select(item => activities[item.Name]).ToArray();
             cpuRows = Rank(activities.Values, item => item.Cpu);
             gpuRows = Rank(activities.Values, item => item.Gpu);
+            internetRows = activities.Values.Where(item => item.InternetTotal > 0)
+                .OrderByDescending(item => item.InternetTotal)
+                .ThenBy(item => item.Name, StringComparer.OrdinalIgnoreCase)
+                .Take(MaximumRows).ToArray();
         }
 
         public ProgramActivity[] Rows(ProgramRanking ranking)
         {
-            return ranking == ProgramRanking.CPU ? cpuRows : ranking == ProgramRanking.GPU ? gpuRows : networkRows;
+            if (ranking == ProgramRanking.CPU)
+                return cpuRows;
+            if (ranking == ProgramRanking.GPU)
+                return gpuRows;
+            return ranking == ProgramRanking.InternetTotal ? internetRows : networkRows;
         }
 
         public string EmptyMessage(ProgramRanking ranking)
@@ -243,7 +263,17 @@ namespace CornerHud
                 return networkStatus ?? "No recent program traffic";
             if (ranking == ProgramRanking.CPU)
                 return "No active program CPU readings yet";
+            if (ranking == ProgramRanking.InternetTotal)
+                return networkAvailable ? "No Internet transfers recorded this session" : networkStatus;
             return gpuAvailable ? "No active program GPU usage" : "GPU counters unavailable or warming up";
+        }
+
+        private static ulong? TotalFor(ProgramTrafficSnapshot traffic, string name)
+        {
+            ulong total;
+            if (traffic.InternetTotals.TryGetValue(name, out total))
+                return total;
+            return traffic.Available ? (ulong?)0 : null;
         }
 
         private static ProgramActivity[] Rank(IEnumerable<ProgramActivity> source, Func<ProgramActivity, double?> metric)

@@ -153,7 +153,8 @@ namespace CornerHud
         private void DrawPrograms(Graphics g, ProgramTrafficSnapshot traffic, int limit)
         {
             Rule(g, DetailBodyHeight);
-            Text(g, "Top " + limit + " programs", label, TextColor, 13, DetailBodyHeight + 5);
+            Text(g, "Top " + limit + " programs · " + ProgramTrafficHistory.RateWindowSeconds + "s avg",
+                label, TextColor, 13, DetailBodyHeight + 5);
             Right(g, "↓ Down", small, Muted, 222, DetailBodyHeight + 7);
             Right(g, "↑ Up", small, Muted, 320, DetailBodyHeight + 7);
             int y = DetailBodyHeight + ProgramHeaderHeight;

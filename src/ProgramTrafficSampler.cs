@@ -14,6 +14,7 @@ namespace CornerHud
         private readonly string sessionName;
         private readonly Stopwatch clock = Stopwatch.StartNew();
         private readonly Dictionary<int, CachedName> names = new Dictionary<int, CachedName>();
+        private readonly ProgramTrafficHistory history = new ProgramTrafficHistory();
         private KernelNetworkTrace trace;
         private ProgramTrafficSnapshot unavailable;
         private double lastSample;
@@ -60,14 +61,18 @@ namespace CornerHud
                     return unavailable;
                 }
 
-                double now = clock.Elapsed.TotalSeconds;
-                double elapsed = now - lastSample;
-                lastSample = now;
                 Dictionary<int, KernelNetworkTrace.TransferBytes> counts = trace.TakeCounts();
-                if (elapsed <= 0 || elapsed > 3)
+                double now = clock.Elapsed.TotalSeconds;
+                double start = lastSample;
+                lastSample = now;
+                if (now <= start)
                     return Waiting;
-                if (counts.Count == 0)
-                    return Idle;
+                if (now - start >= ProgramTrafficHistory.RetentionSeconds)
+                {
+                    // Bytes buffered across a long pause can't be assigned to the recent window.
+                    history.Clear();
+                    return Waiting;
+                }
 
                 if (names.Count > 256)
                     names.Clear();
@@ -82,13 +87,8 @@ namespace CornerHud
                     grouped[name] = total;
                 }
 
-                double toMbps = 8e-6 / elapsed;
-                ProgramRate[] programs = grouped.OrderByDescending(entry => entry.Value.Down + entry.Value.Up)
-                    .ThenBy(entry => entry.Key, StringComparer.OrdinalIgnoreCase)
-                    .Take(10)
-                    .Select(entry => new ProgramRate(entry.Key, new Traffic(entry.Value.Down * toMbps, entry.Value.Up * toMbps)))
-                    .ToArray();
-                return new ProgramTrafficSnapshot(programs);
+                ProgramRate[] programs = history.Record(start, now, grouped);
+                return programs.Length == 0 ? Idle : new ProgramTrafficSnapshot(programs);
             }
         }
 
@@ -121,6 +121,7 @@ namespace CornerHud
                 trace.Dispose();
                 trace = null;
                 names.Clear();
+                history.Clear();
             }
         }
 
@@ -137,6 +138,80 @@ namespace CornerHud
         {
             public string Name;
             public double Expires;
+        }
+    }
+
+    internal sealed class ProgramTrafficHistory
+    {
+        public const int RateWindowSeconds = 5;
+        public const int RetentionSeconds = 30;
+        private readonly Queue<Interval> intervals = new Queue<Interval>();
+        private readonly Dictionary<string, double> lastActive = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        private double? startedAt;
+
+        public ProgramRate[] Record(double start, double end, Dictionary<string, KernelNetworkTrace.TransferBytes> counts)
+        {
+            if (!startedAt.HasValue)
+                startedAt = start;
+            if (counts.Count > 0)
+            {
+                intervals.Enqueue(new Interval { Start = start, End = end, Counts = counts });
+                foreach (string name in counts.Keys)
+                    lastActive[name] = end;
+            }
+
+            double cutoff = Math.Max(startedAt.Value, end - RateWindowSeconds);
+            while (intervals.Count > 0 && intervals.Peek().End <= cutoff)
+                intervals.Dequeue();
+            foreach (string name in lastActive.Where(entry => end - entry.Value >= RetentionSeconds).Select(entry => entry.Key).ToArray())
+                lastActive.Remove(name);
+
+            var totals = new Dictionary<string, AveragedBytes>(StringComparer.OrdinalIgnoreCase);
+            foreach (Interval interval in intervals)
+            {
+                double fraction = (interval.End - Math.Max(cutoff, interval.Start)) / (interval.End - interval.Start);
+                foreach (var entry in interval.Counts)
+                {
+                    AveragedBytes total;
+                    totals.TryGetValue(entry.Key, out total);
+                    total.Down += entry.Value.Down * fraction;
+                    total.Up += entry.Value.Up * fraction;
+                    totals[entry.Key] = total;
+                }
+            }
+
+            double toMbps = 8e-6 / (end - cutoff);
+            return lastActive.Keys.Select(name =>
+                {
+                    AveragedBytes total;
+                    totals.TryGetValue(name, out total);
+                    return new ProgramRate(name, new Traffic(total.Down * toMbps, total.Up * toMbps));
+                })
+                .OrderByDescending(program => program.Rate.Down + program.Rate.Up)
+                .ThenByDescending(program => lastActive[program.Name])
+                .ThenBy(program => program.Name, StringComparer.OrdinalIgnoreCase)
+                .Take(10)
+                .ToArray();
+        }
+
+        public void Clear()
+        {
+            intervals.Clear();
+            lastActive.Clear();
+            startedAt = null;
+        }
+
+        private struct Interval
+        {
+            public double Start;
+            public double End;
+            public Dictionary<string, KernelNetworkTrace.TransferBytes> Counts;
+        }
+
+        private struct AveragedBytes
+        {
+            public double Down;
+            public double Up;
         }
     }
 

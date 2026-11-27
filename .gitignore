@@ -1,0 +1,6 @@
+/out/
+/.vs/
+/bin/
+/obj/
+PresentMon*.exe
+*.user

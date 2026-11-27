@@ -113,6 +113,6 @@ namespace CornerHud
         public double? Gpu;
         public double? Fps;
         public NetworkSample Network = new NetworkSample();
-        public ProgramTrafficSnapshot ProgramTraffic;
+        public ProgramActivitySnapshot Programs;
     }
 }

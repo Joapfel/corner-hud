@@ -12,9 +12,9 @@ namespace CornerHud
         public const int Width = 336;
         private const int CompactBodyHeight = 146;
         private const int DetailBodyHeight = 420;
-        private const int ProgramHeaderHeight = 25;
+        private const int ProgramHeaderHeight = 44;
         private const int ProgramRowHeight = 16;
-        private const int ShortcutFooterHeight = 78;
+        private const int ShortcutFooterHeight = 96;
         private const double HistorySeconds = 60;
         public static readonly Color Background = Color.FromArgb(18, 28, 35);
         private static readonly Color Border = Color.FromArgb(75, 93, 101);
@@ -49,8 +49,8 @@ namespace CornerHud
             return mode == OverlayMode.Programs ? 10 : 3;
         }
 
-        public void Draw(Graphics g, IList<Sample> history, OverlayMode mode, string fpsStatus,
-            string hideHint, string detailHint, string programsHint, string cornerHint)
+        public void Draw(Graphics g, IList<Sample> history, OverlayMode mode, ProgramRanking ranking, string fpsStatus,
+            string hideHint, string detailHint, string programsHint, string cornerHint, string rankingHint)
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
@@ -65,7 +65,7 @@ namespace CornerHud
             if (mode != OverlayMode.Compact)
             {
                 DrawDetails(g, history, current, fpsStatus);
-                DrawPrograms(g, current.ProgramTraffic, ProgramLimit(mode));
+                DrawPrograms(g, current.Programs, ranking, ProgramLimit(mode));
             }
 
             int footer = height - ShortcutFooterHeight;
@@ -74,6 +74,7 @@ namespace CornerHud
             DrawShortcut(g, mode == OverlayMode.Compact ? "Expand network detail" : "Collapse network detail", detailHint, footer + 22);
             DrawShortcut(g, mode == OverlayMode.Programs ? "Show up to 3 programs" : "Show up to 10 programs", programsHint, footer + 40);
             DrawShortcut(g, "Move to next corner", cornerHint, footer + 58);
+            DrawShortcut(g, "Change program ranking", rankingHint, footer + 76);
         }
 
         private void DrawShortcut(Graphics g, string action, string shortcut, int y)
@@ -150,30 +151,47 @@ namespace CornerHud
             Text(g, note, small, Muted, 13, 404);
         }
 
-        private void DrawPrograms(Graphics g, ProgramTrafficSnapshot traffic, int limit)
+        private void DrawPrograms(Graphics g, ProgramActivitySnapshot activity, ProgramRanking ranking, int limit)
         {
             Rule(g, DetailBodyHeight);
-            Text(g, "Top " + limit + " programs · " + ProgramTrafficHistory.RateWindowSeconds + "s avg",
-                label, TextColor, 13, DetailBodyHeight + 5);
-            Right(g, "↓ Down", small, Muted, 222, DetailBodyHeight + 7);
-            Right(g, "↑ Up", small, Muted, 320, DetailBodyHeight + 7);
+            Text(g, "Top " + limit + " programs", label, TextColor, 13, DetailBodyHeight + 5);
+            Right(g, "Ranked by " + ranking, small, Wan, 320, DetailBodyHeight + 7);
+            int header = DetailBodyHeight + 25;
+            Text(g, "Program", small, Muted, 13, header);
+            Right(g, "CPU", small, ranking == ProgramRanking.CPU ? Wan : Muted, 141, header);
+            Right(g, "GPU", small, ranking == ProgramRanking.GPU ? Wan : Muted, 218, header);
+            Color networkHeading = ranking == ProgramRanking.Network ? Wan : Muted;
+            Right(g, "↓ Mb/s", small, networkHeading, 266, header);
+            Right(g, "↑ Mb/s", small, networkHeading, 320, header);
+
             int y = DetailBodyHeight + ProgramHeaderHeight;
-            if (traffic == null || traffic.Status != null)
+            ProgramActivity[] rows = activity == null ? null : activity.Rows(ranking);
+            if (rows == null || rows.Length == 0)
             {
-                Text(g, traffic == null ? "Collecting program traffic…" : traffic.Status, small, Muted, 13, y);
+                Text(g, activity == null ? "Collecting program readings…" : activity.EmptyMessage(ranking), small, Muted, 13, y);
                 return;
             }
 
             using (var nameBrush = new SolidBrush(TextColor))
             {
-                for (int i = 0; i < Math.Min(limit, traffic.Programs.Length); i++, y += ProgramRowHeight)
+                for (int i = 0; i < Math.Min(limit, rows.Length); i++, y += ProgramRowHeight)
                 {
-                    ProgramRate program = traffic.Programs[i];
-                    g.DrawString(program.Name, small, nameBrush, new RectangleF(13, y + 1, 132, ProgramRowHeight), programName);
-                    Right(g, FormatRate(program.Rate.Down), value, TextColor, 222, y);
-                    Right(g, FormatRate(program.Rate.Up), value, TextColor, 320, y);
+                    ProgramActivity program = rows[i];
+                    g.DrawString(program.Name, small, nameBrush, new RectangleF(13, y + 1, 94, ProgramRowHeight), programName);
+                    Right(g, FormatPercent(program.Cpu), small, TextColor, 141, y + 1);
+                    string gpu = FormatPercent(program.Gpu);
+                    if (program.GpuEngine != null)
+                        gpu += " " + program.GpuEngine;
+                    Right(g, gpu, small, TextColor, 218, y + 1);
+                    Right(g, RateNumber(GetRate(program.Network, true)), value, TextColor, 266, y);
+                    Right(g, RateNumber(GetRate(program.Network, false)), value, TextColor, 320, y);
                 }
             }
+        }
+
+        private static string FormatPercent(double? percent)
+        {
+            return percent.HasValue ? Number(percent, percent.Value >= 10 ? "0" : "0.0") + "%" : "—";
         }
 
         private void Usage(Graphics g, string device, Bytes totals, int y)
@@ -279,7 +297,12 @@ namespace CornerHud
 
         private static string FormatRate(double? rate)
         {
-            return rate.HasValue ? Number(rate, rate.Value >= 100 ? "0" : "0.0") + " Mb/s" : "—";
+            return rate.HasValue ? RateNumber(rate) + " Mb/s" : "—";
+        }
+
+        private static string RateNumber(double? rate)
+        {
+            return rate.HasValue ? Number(rate, rate.Value >= 100 ? "0" : "0.0") : "—";
         }
 
         private static string FormatBytes(ulong bytes)

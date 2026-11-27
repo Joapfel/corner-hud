@@ -16,6 +16,7 @@ namespace CornerHud
         private const int DetailId = 2;
         private const int ProgramsId = 3;
         private const int CornerId = 4;
+        private const int RankingId = 5;
         private const int HotkeyMessage = 0x0312;
         private const int DpiChangedMessage = 0x02E0;
         private const uint Modifiers = 0x0002 | 0x0004 | 0x4000; // Ctrl, Shift, and no auto-repeat.
@@ -23,12 +24,14 @@ namespace CornerHud
         private const string DetailShortcut = "Ctrl + Shift + F9";
         private const string ProgramsShortcut = "Ctrl + Shift + F10";
         private const string CornerShortcut = "Ctrl + Shift + F11";
+        private const string RankingShortcut = "Ctrl + Shift + F7";
         private const string TrayHint = "Use tray menu";
         private enum Corner { TopLeft, TopRight, BottomRight, BottomLeft }
 
         private readonly NetworkSampler network;
         private readonly FrameRateSampler fps;
         private readonly HardwareSampler hardware = new HardwareSampler();
+        private readonly ProgramHardwareSampler programHardware = new ProgramHardwareSampler();
         private readonly ProgramTrafficSampler programs = new ProgramTrafficSampler();
         private readonly Stopwatch clock = Stopwatch.StartNew();
         private readonly Timer timer = new Timer { Interval = 1000 };
@@ -43,10 +46,12 @@ namespace CornerHud
         private string screenName;
         private Corner corner;
         private OverlayMode mode;
+        private ProgramRanking ranking;
         private bool hideShortcutAvailable;
         private bool detailShortcutAvailable;
         private bool programsShortcutAvailable;
         private bool cornerShortcutAvailable;
+        private bool rankingShortcutAvailable;
         private bool disposing;
         private string connectionKey;
         private Task<Sample> pending;
@@ -118,6 +123,7 @@ namespace CornerHud
             detailShortcutAvailable = RegisterShortcut(DetailId, Keys.F9, detailItem, "Network detail", DetailShortcut);
             programsShortcutAvailable = RegisterShortcut(ProgramsId, Keys.F10, programsItem, "Show up to 10 programs", ProgramsShortcut);
             cornerShortcutAvailable = RegisterShortcut(CornerId, Keys.F11, cornerItem, "Move to next corner", CornerShortcut);
+            rankingShortcutAvailable = RegisterHotKey(Handle, RankingId, Modifiers, (uint)Keys.F7);
         }
 
         private bool RegisterShortcut(int id, Keys key, ToolStripMenuItem item, string action, string shortcut)
@@ -134,6 +140,7 @@ namespace CornerHud
             UnregisterHotKey(Handle, DetailId);
             UnregisterHotKey(Handle, ProgramsId);
             UnregisterHotKey(Handle, CornerId);
+            UnregisterHotKey(Handle, RankingId);
             base.OnHandleDestroyed(e);
         }
 
@@ -150,6 +157,8 @@ namespace CornerHud
                     TogglePrograms();
                 else if (id == CornerId)
                     NextCorner();
+                else if (id == RankingId)
+                    NextRanking();
                 return;
             }
             base.WndProc(ref message);
@@ -176,6 +185,16 @@ namespace CornerHud
         private void TogglePrograms()
         {
             SetMode(mode == OverlayMode.Programs ? OverlayMode.Detail : OverlayMode.Programs);
+        }
+
+        private void NextRanking()
+        {
+            ranking = ranking == ProgramRanking.Network ? ProgramRanking.CPU
+                : ranking == ProgramRanking.CPU ? ProgramRanking.GPU : ProgramRanking.Network;
+            if (mode == OverlayMode.Compact || !Visible)
+                SetMode(mode == OverlayMode.Compact ? OverlayMode.Detail : mode);
+            else
+                Invalidate();
         }
 
         private void SetMode(OverlayMode next)
@@ -244,8 +263,20 @@ namespace CornerHud
                 bool measurePrograms = Visible && mode != OverlayMode.Compact;
                 pending = Task.Run(async () =>
                 {
-                    var sample = new Sample { Cpu = hardware.ReadCpu(), Gpu = hardware.ReadGpu(), Fps = fps.Read() };
-                    sample.ProgramTraffic = programs.Read(measurePrograms);
+                    var gpuProcesses = measurePrograms ? new List<ProcessGpuUsage>() : null;
+                    var sample = new Sample { Cpu = hardware.ReadCpu(), Gpu = hardware.ReadGpu(gpuProcesses), Fps = fps.Read() };
+                    if (measurePrograms)
+                    {
+                        var loads = programHardware.Read(gpuProcesses);
+                        var traffic = programs.Read(true);
+                        if (traffic != null)
+                            sample.Programs = new ProgramActivitySnapshot(loads, sample.Gpu.HasValue, traffic);
+                    }
+                    else
+                    {
+                        programHardware.Reset();
+                        programs.Read(false);
+                    }
                     sample.Network = await network.ReadAsync().ConfigureAwait(false);
                     sample.Time = clock.Elapsed.TotalSeconds;
                     return sample;
@@ -278,11 +309,12 @@ namespace CornerHud
         {
             base.OnPaint(e);
             e.Graphics.ScaleTransform(scale, scale);
-            view.Draw(e.Graphics, history, mode, fps.Status,
+            view.Draw(e.Graphics, history, mode, ranking, fps.Status,
                 hideShortcutAvailable ? HideShortcut : "Use tray icon",
                 detailShortcutAvailable ? DetailShortcut : TrayHint,
                 programsShortcutAvailable ? ProgramsShortcut : TrayHint,
-                cornerShortcutAvailable ? CornerShortcut : TrayHint);
+                cornerShortcutAvailable ? CornerShortcut : TrayHint,
+                rankingShortcutAvailable ? RankingShortcut : "Shortcut unavailable");
         }
 
         protected override void Dispose(bool disposingManaged)

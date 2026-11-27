@@ -1,6 +1,6 @@
 # Corner HUD
 
-A lightweight Windows overlay for FPS, CPU and GPU usage, and live network traffic. The compact HUD works on the desktop and over windowed or borderless-fullscreen games. Expand it for two 60-second charts that compare the router and PC on a shared scale for each direction and for live traffic by program.
+A lightweight Windows overlay for FPS, CPU and GPU usage, and live network traffic. The compact HUD works on the desktop and over windowed or borderless-fullscreen games. Expand it for router and PC traffic charts and a table of CPU, GPU, and network activity by program.
 
 ## Build and run
 
@@ -21,6 +21,7 @@ For FPS, download the standalone Windows x64 console executable from [PresentMon
 
 | Control | Action |
 | --- | --- |
+| Ctrl+Shift+F7 | Cycle the program ranking through Network, CPU, and GPU |
 | Ctrl+Shift+F8 | Show or hide the HUD |
 | Ctrl+Shift+F9 | Show or collapse network detail |
 | Ctrl+Shift+F10 | Switch the program list between three and ten rows |
@@ -35,7 +36,8 @@ The overlay is click-through and keeps keyboard focus in the game. True exclusiv
 - **Router WAN** shows whole-home traffic reported by a FRITZ!Box through its local, read-only UPnP IGD statistics. The HUD discovers the router through the active IPv4 gateway. If you're using a VPN or another gateway, pass `--router` followed by the FRITZ!Box's private IPv4 address. The router series shows a gap if the service is unavailable.
 - **This PC** uses byte counters for Windows' selected IPv4 network adapter. These counters can include local transfers and VPN traffic. Router and PC should be compared over several seconds because their measurements use different sampling windows.
 - **Network detail** shows router ping (the local hop), the adapter's link speed, and today's uploaded and downloaded bytes observed while this HUD instance runs. The totals restart when the app restarts or its network source changes. The chart scale adjusts automatically to measured traffic and is independent of the ISP plan limit.
-- **Top programs** ranks Windows programs by upload plus download averaged over the last five seconds, including local network transfers. Recently active programs remain eligible for the list for 30 seconds so bursty traffic can stay visible between transfers. It groups processes with the same executable name, uses IPv4 and IPv6 TCP and UDP transfer events, and excludes loopback traffic. Windows may require administrator privileges for these events. If the HUD shows that message, exit it through the notification area and reopen CornerHUD.exe with **Run as administrator**.
+- **Top programs** groups processes with the same executable name. CPU usage is a share of the machine's total logical processor capacity. GPU usage is the program's busiest GPU engine, with the engine type shown when available. System and per-program GPU readings share one Windows counter query.
+- **Program network rates** include local network transfers and use a five-second average of IPv4 and IPv6 TCP and UDP events. Loopback traffic is excluded. Network ranking combines upload and download and keeps quiet programs eligible for 30 seconds between transfers. If Windows requires administrator privileges for the network trace, exit the HUD through the notification area and reopen CornerHUD.exe with **Run as administrator**. CPU and GPU rankings remain available where Windows exposes their counters.
 - **GPU** shows the busiest Windows GPU engine across detected adapters. **FPS** uses displayed frames from the foreground app when PresentMon can see them. An em dash means the reading is unavailable or still warming up.
 
 Traffic samples live in memory and are discarded when the app closes. Program tracing runs while an expanded view is visible, and tracks only process attribution and byte counts. The app polls the local router and makes no internet requests.

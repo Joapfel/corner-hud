@@ -9,7 +9,7 @@ namespace CornerHud
     internal sealed class ProgramTrafficSampler : IDisposable
     {
         private static readonly ProgramTrafficSnapshot Waiting = new ProgramTrafficSnapshot("Collecting program traffic…");
-        private static readonly ProgramTrafficSnapshot Idle = new ProgramTrafficSnapshot("No active program traffic");
+        private static readonly ProgramTrafficSnapshot Idle = new ProgramTrafficSnapshot("No active program traffic", true);
         private readonly object gate = new object();
         private readonly string sessionName;
         private readonly Stopwatch clock = Stopwatch.StartNew();
@@ -190,7 +190,6 @@ namespace CornerHud
                 .OrderByDescending(program => program.Rate.Down + program.Rate.Up)
                 .ThenByDescending(program => lastActive[program.Name])
                 .ThenBy(program => program.Name, StringComparer.OrdinalIgnoreCase)
-                .Take(10)
                 .ToArray();
         }
 
@@ -220,16 +219,19 @@ namespace CornerHud
         private static readonly ProgramRate[] Empty = new ProgramRate[0];
         public readonly ProgramRate[] Programs;
         public readonly string Status;
+        public readonly bool Available;
 
-        public ProgramTrafficSnapshot(string status)
+        public ProgramTrafficSnapshot(string status, bool available = false)
         {
             Programs = Empty;
             Status = status;
+            Available = available;
         }
 
         public ProgramTrafficSnapshot(ProgramRate[] programs)
         {
             Programs = programs;
+            Available = true;
         }
     }
 

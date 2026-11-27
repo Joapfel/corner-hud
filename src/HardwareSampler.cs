@@ -28,9 +28,9 @@ namespace CornerHud
             return result;
         }
 
-        public double? ReadGpu()
+        public double? ReadGpu(List<ProcessGpuUsage> processes = null)
         {
-            return gpu.Read();
+            return gpu.Read(processes);
         }
 
         public void Dispose()
@@ -60,7 +60,7 @@ namespace CornerHud
                 PdhAddEnglishCounter(query, @"\GPU Engine(*)\Utilization Percentage", IntPtr.Zero, out counter);
         }
 
-        public double? Read()
+        public double? Read(List<ProcessGpuUsage> processes)
         {
             if (counter == IntPtr.Zero || PdhCollectQueryData(query) != 0)
                 return null;
@@ -100,6 +100,12 @@ namespace CornerHud
                 double previous;
                 engines.TryGetValue(engine, out previous);
                 engines[engine] = previous + item.Value;
+
+                int pid;
+                if (processes != null && item.Value > 0 && engineStart > 5 &&
+                    instance.StartsWith("pid_", StringComparison.OrdinalIgnoreCase) &&
+                    int.TryParse(instance.Substring(4, engineStart - 5), out pid) && pid > 0)
+                    processes.Add(new ProcessGpuUsage { ProcessId = pid, Engine = engine, Percent = item.Value });
             }
 
             double? busiest = null;

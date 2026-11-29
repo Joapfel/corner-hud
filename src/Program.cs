@@ -58,7 +58,7 @@ namespace CornerHud
         }
     }
 
-    internal enum OverlayMode { Compact, Detail, Programs }
+    internal enum OverlayMode { Compact, Detail, Programs, Power }
 
     internal sealed class Traffic
     {

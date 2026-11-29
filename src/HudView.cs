@@ -14,6 +14,8 @@ namespace CornerHud
         private const int RightEdge = Width - 16;
         private const int CompactBodyHeight = 146;
         private const int DetailBodyHeight = 420;
+        private const int PowerBodyHeight = 305;
+        private const int PowerStatusBodyHeight = 121;
         private const int ProgramHeaderHeight = 60;
         private const int ProgramRowHeight = 16;
         private const int ShortcutFooterHeight = 36;
@@ -45,11 +47,14 @@ namespace CornerHud
             FormatFlags = StringFormatFlags.NoWrap
         };
 
-        public static int Height(OverlayMode mode, bool showShortcuts)
+        public static int Height(OverlayMode mode, bool showShortcuts, PowerSnapshot power = null)
         {
-            return (mode == OverlayMode.Compact ? CompactBodyHeight
-                : DetailBodyHeight + ProgramHeaderHeight + ProgramLimit(mode) * ProgramRowHeight + 4)
-                + ShortcutFooterHeight + (showShortcuts ? 2 * ShortcutRowHeight : 0);
+            int body = DetailBodyHeight + ProgramHeaderHeight + ProgramLimit(mode) * ProgramRowHeight + 4;
+            if (mode == OverlayMode.Compact)
+                body = CompactBodyHeight;
+            else if (mode == OverlayMode.Power)
+                body = power == null || power.Status != null ? PowerStatusBodyHeight : PowerBodyHeight;
+            return body + ShortcutFooterHeight + (showShortcuts ? 2 * ShortcutRowHeight : 0);
         }
 
         private static int ProgramLimit(OverlayMode mode)
@@ -58,22 +63,27 @@ namespace CornerHud
         }
 
         public void Draw(Graphics g, IList<Sample> history, OverlayMode mode, ProgramRanking ranking, string fpsStatus,
-            bool showShortcuts, bool? startupEnabled, ISet<Keys> shortcuts)
+            bool showShortcuts, bool? startupEnabled, ISet<Keys> shortcuts, PowerSnapshot power = null)
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             Sample current = history.Count == 0 ? new Sample() : history[history.Count - 1];
-            int height = Height(mode, showShortcuts);
+            int height = Height(mode, showShortcuts, power);
             using (GraphicsPath shape = Outline(Width - 1, height - 1, 10))
             using (var border = new Pen(Border))
                 g.DrawPath(border, shape);
 
             DrawPerformance(g, current);
-            DrawTraffic(g, current.Network);
-            if (mode != OverlayMode.Compact)
+            if (mode == OverlayMode.Power)
+                DrawPower(g, power);
+            else
             {
-                DrawDetails(g, history, current, fpsStatus);
-                DrawPrograms(g, current.Programs, ranking, ProgramLimit(mode));
+                DrawTraffic(g, current.Network);
+                if (mode != OverlayMode.Compact)
+                {
+                    DrawDetails(g, history, current, fpsStatus);
+                    DrawPrograms(g, current.Programs, ranking, ProgramLimit(mode));
+                }
             }
 
             int footer = height - ShortcutFooterHeight - (showShortcuts ? 2 * ShortcutRowHeight : 0);
@@ -100,15 +110,18 @@ namespace CornerHud
                     return;
                 }
 
-                x = ShortcutPill(g, format, x, y, Keys.F5, shortcuts,
+                x = ShortcutPill(g, format, x, y, Keys.F4, shortcuts, mode == OverlayMode.Power ? "Back to HUD" : "PowerSnap",
+                    mode == OverlayMode.Power ? "Back via tray" : "Power via tray");
+                ShortcutPill(g, format, x, y, Keys.F5, shortcuts,
                     startupEnabled.HasValue ? (startupEnabled.Value ? "Startup on" : "Startup off") : "Toggle startup");
-                ShortcutPill(g, format, x, y, Keys.F6, shortcuts, "Fewer shortcuts", "Fewer via tray");
                 y += ShortcutRowHeight;
-                x = ShortcutPill(g, format, 13, y, Keys.F7, shortcuts, "Change rank");
-                x = ShortcutPill(g, format, x, y, Keys.F8, shortcuts, "Hide overlay", "Hide via tray");
-                ShortcutPill(g, format, x, y, Keys.F9, shortcuts, mode == OverlayMode.Compact ? "Expand detail" : "Collapse detail");
+                x = ShortcutPill(g, format, 13, y, Keys.F6, shortcuts, "Fewer shortcuts", "Fewer via tray");
+                x = ShortcutPill(g, format, x, y, Keys.F7, shortcuts, "Rank order");
+                ShortcutPill(g, format, x, y, Keys.F8, shortcuts, "Hide overlay", "Hide via tray");
                 y += ShortcutRowHeight;
-                x = ShortcutPill(g, format, 13, y, Keys.F10, shortcuts, mode == OverlayMode.Programs ? "3 programs" : "10 programs");
+                x = ShortcutPill(g, format, 13, y, Keys.F9, shortcuts,
+                    mode == OverlayMode.Compact || mode == OverlayMode.Power ? "Expand detail" : "Collapse detail");
+                x = ShortcutPill(g, format, x, y, Keys.F10, shortcuts, mode == OverlayMode.Programs ? "3 programs" : "10 programs");
                 ShortcutPill(g, format, x, y, Keys.F11, shortcuts, "Next corner");
             }
         }
@@ -145,6 +158,50 @@ namespace CornerHud
             Meter(g, "CPU", current.Cpu, 13);
             Meter(g, "GPU", current.Gpu, 37);
             Rule(g, 64);
+        }
+
+        private void DrawPower(Graphics g, PowerSnapshot power)
+        {
+            Text(g, "PowerSnap", label, TextColor, 13, 74);
+            Right(g, "Windows energy report", small, Muted, RightEdge, 76);
+            if (power == null || power.Status != null)
+            {
+                Text(g, power == null ? "Reading the Windows energy report…" : power.Status, small, Muted, 13, 97);
+                return;
+            }
+
+            DateTimeOffset start = power.Start.ToLocalTime();
+            DateTimeOffset end = power.End.ToLocalTime();
+            const string dateAndTime = "dd MMM HH:mm";
+            string interval = start.ToString(dateAndTime) + " – " +
+                end.ToString(start.Date == end.Date ? "HH:mm" : dateAndTime);
+            Text(g, interval, small, Muted, 13, 97);
+            Rule(g, 119);
+            DrawEnergyRows(g, "App energy estimates", power.Apps, "No app estimates for this interval", 125);
+            Rule(g, 227);
+            DrawEnergyRows(g, "Hardware telemetry", power.Rails, "No metered hardware for this interval", 233);
+        }
+
+        private void DrawEnergyRows(Graphics g, string heading, PowerEntry[] rows, string empty, int y)
+        {
+            Text(g, heading, small, Wan, 13, y);
+            Right(g, "Wh", small, Muted, RightEdge, y);
+            y += 17;
+            if (rows.Length == 0)
+            {
+                Text(g, empty, small, Muted, 13, y);
+                return;
+            }
+            using (var nameBrush = new SolidBrush(TextColor))
+            {
+                foreach (PowerEntry entry in rows)
+                {
+                    g.DrawString(entry.Name, small, nameBrush, new RectangleF(13, y, 222, ProgramRowHeight), programName);
+                    string amount = entry.WattHours < .0001 ? "<0.0001" : Number(entry.WattHours, "0.####");
+                    Right(g, amount, tableValue, TextColor, RightEdge, y);
+                    y += ProgramRowHeight;
+                }
+            }
         }
 
         private void Meter(Graphics g, string name, double? usage, int y)

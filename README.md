@@ -21,6 +21,7 @@ For FPS, download the standalone Windows x64 console executable from [PresentMon
 
 | Control | Action |
 | --- | --- |
+| Ctrl+Shift+F4 | Open or close the PowerSnap view |
 | Ctrl+Shift+F5 | Toggle startup at Windows sign-in |
 | Ctrl+Shift+F6 | Show or hide the extra shortcut hints |
 | Ctrl+Shift+F7 | Cycle the program ranking through Network, CPU, GPU, and Internet total |
@@ -34,6 +35,12 @@ For FPS, download the standalone Windows x64 console executable from [PresentMon
 The overlay is click-through and keeps keyboard focus in the game. True exclusive fullscreen can prevent Windows from displaying the overlay.
 
 Corner HUD enables startup for your Windows user on the first launch. It opens in compact mode after sign-in. Press **Ctrl+Shift+F5** to turn startup off or on without closing the current overlay. Windows starts it with your regular user permissions. On systems that require administrator access for per-program traffic, launch the HUD as administrator when you need those readings.
+
+## PowerSnap
+
+Press **Ctrl+Shift+F4** to read the latest active interval with energy data from the Windows SleepStudy report. Launch Corner HUD as administrator to enable the report. The view shows the interval and the highest app energy estimates in Wh, followed by any reported hardware telemetry. App values are Windows estimates over that interval. Corner HUD refreshes the report at most every five minutes while the view is visible and removes its temporary XML file after reading it.
+
+Hardware telemetry depends on the meters the system exposes. CPU package readings include the cores, so the view suppresses overlapping per-core entries when a package reading is available. External screens and USB peripherals require their own metering for individual consumption figures.
 
 ## What the readings mean
 

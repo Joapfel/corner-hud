@@ -33,6 +33,7 @@ namespace CornerHud
         private readonly ToolStripMenuItem showItem;
         private readonly ToolStripMenuItem detailItem;
         private readonly ToolStripMenuItem programsItem;
+        private readonly ToolStripMenuItem powerItem;
         private readonly ToolStripMenuItem cornerItem;
         private readonly ToolStripMenuItem shortcutsItem;
         private readonly ToolStripMenuItem startupItem;
@@ -40,6 +41,10 @@ namespace CornerHud
         private string screenName;
         private Corner corner;
         private OverlayMode mode;
+        private OverlayMode powerReturnMode;
+        private PowerSnapshot power;
+        private bool powerPending;
+        private double powerRefreshAt;
         private ProgramRanking ranking;
         private bool showShortcuts;
         private bool disposing;
@@ -67,6 +72,7 @@ namespace CornerHud
             showItem = new ToolStripMenuItem("Show or hide", null, delegate { ToggleVisible(); });
             detailItem = new ToolStripMenuItem("Network detail", null, delegate { ToggleDetail(); }) { Checked = detail };
             programsItem = new ToolStripMenuItem("Show up to 10 programs", null, delegate { TogglePrograms(); });
+            powerItem = new ToolStripMenuItem("PowerSnap", null, delegate { TogglePower(); });
             cornerItem = new ToolStripMenuItem("Move to next corner", null, delegate { NextCorner(); });
             shortcutsItem = new ToolStripMenuItem("Show shortcuts", null, delegate { ToggleShortcuts(); });
             startupItem = new ToolStripMenuItem("Start at Windows sign-in", null, delegate { ToggleStartup(); })
@@ -74,6 +80,7 @@ namespace CornerHud
             menu.Items.Add(showItem);
             menu.Items.Add(detailItem);
             menu.Items.Add(programsItem);
+            menu.Items.Add(powerItem);
             var position = new ToolStripMenuItem("Position");
             position.DropDownItems.Add(cornerItem);
             position.DropDownItems.Add("Top left", null, delegate { SetCorner(Corner.TopLeft); });
@@ -90,7 +97,11 @@ namespace CornerHud
             tray = new NotifyIcon { Icon = SystemIcons.Application, Text = "Corner HUD", ContextMenuStrip = menu, Visible = true };
             tray.MouseClick += delegate(object sender, MouseEventArgs e) { if (e.Button == MouseButtons.Left) ToggleVisible(); };
 
-            timer.Tick += async delegate { await RefreshSampleAsync(); };
+            timer.Tick += async delegate
+            {
+                await RefreshSampleAsync();
+                await RefreshPowerAsync();
+            };
             Shown += async delegate
             {
                 Place();
@@ -116,6 +127,7 @@ namespace CornerHud
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
+            RegisterShortcut(Keys.F4, powerItem);
             RegisterShortcut(Keys.F5, startupItem);
             RegisterShortcut(Keys.F6, shortcutsItem);
             RegisterShortcut(Keys.F7);
@@ -148,6 +160,7 @@ namespace CornerHud
             {
                 switch ((Keys)message.WParam.ToInt32())
                 {
+                    case Keys.F4: TogglePower(); break;
                     case Keys.F5: ToggleStartup(); break;
                     case Keys.F6: ToggleShortcuts(); break;
                     case Keys.F7: NextRanking(); break;
@@ -197,7 +210,7 @@ namespace CornerHud
 
         internal void ToggleDetail()
         {
-            SetMode(mode == OverlayMode.Compact ? OverlayMode.Detail : OverlayMode.Compact);
+            SetMode(mode == OverlayMode.Compact || mode == OverlayMode.Power ? OverlayMode.Detail : OverlayMode.Compact);
         }
 
         private void TogglePrograms()
@@ -205,13 +218,50 @@ namespace CornerHud
             SetMode(mode == OverlayMode.Programs ? OverlayMode.Detail : OverlayMode.Programs);
         }
 
+        private async void TogglePower()
+        {
+            if (mode == OverlayMode.Power)
+            {
+                SetMode(powerReturnMode);
+                return;
+            }
+            powerReturnMode = mode;
+            SetMode(OverlayMode.Power);
+            await RefreshPowerAsync();
+        }
+
+        private async Task RefreshPowerAsync()
+        {
+            if (disposing || !Visible || mode != OverlayMode.Power || powerPending || clock.Elapsed.TotalSeconds < powerRefreshAt)
+                return;
+            powerPending = true;
+            try
+            {
+                PowerSnapshot snapshot = await Task.Run(() => PowerSnapReport.Read());
+                if (!disposing)
+                {
+                    power = snapshot;
+                    if (mode == OverlayMode.Power && Visible)
+                    {
+                        Place();
+                        Invalidate();
+                    }
+                }
+            }
+            finally
+            {
+                powerPending = false;
+                powerRefreshAt = clock.Elapsed.TotalSeconds + 300;
+            }
+        }
+
         private void NextRanking()
         {
             ranking = ranking == ProgramRanking.Network ? ProgramRanking.CPU
                 : ranking == ProgramRanking.CPU ? ProgramRanking.GPU
                 : ranking == ProgramRanking.GPU ? ProgramRanking.InternetTotal : ProgramRanking.Network;
-            if (mode == OverlayMode.Compact || !Visible)
-                SetMode(mode == OverlayMode.Compact ? OverlayMode.Detail : mode);
+            if (mode == OverlayMode.Compact || mode == OverlayMode.Power || !Visible)
+                SetMode(mode == OverlayMode.Compact || mode == OverlayMode.Power ? OverlayMode.Detail : mode);
             else
                 Invalidate();
         }
@@ -219,8 +269,9 @@ namespace CornerHud
         private void SetMode(OverlayMode next)
         {
             mode = next;
-            detailItem.Checked = mode != OverlayMode.Compact;
+            detailItem.Checked = mode == OverlayMode.Detail || mode == OverlayMode.Programs;
             programsItem.Checked = mode == OverlayMode.Programs;
+            powerItem.Checked = mode == OverlayMode.Power;
             Place();
             if (!Visible)
                 Show();
@@ -250,7 +301,7 @@ namespace CornerHud
         {
             Screen screen = Array.Find(Screen.AllScreens, item => item.DeviceName == screenName) ?? Screen.PrimaryScreen;
             Rectangle area = screen.WorkingArea;
-            int viewHeight = HudView.Height(mode, showShortcuts);
+            int viewHeight = HudView.Height(mode, showShortcuts, power);
             int maximumHeight = HudView.Height(OverlayMode.Programs, true);
             float dpiScale = IsHandleCreated ? Math.Max(96, GetDpiForWindow(Handle)) / 96f : 1;
             // Fit the tallest view at the same scale so expanding never changes the width.
@@ -281,7 +332,7 @@ namespace CornerHud
 
             try
             {
-                bool measurePrograms = Visible && mode != OverlayMode.Compact;
+                bool measurePrograms = Visible && (mode == OverlayMode.Detail || mode == OverlayMode.Programs);
                 pending = Task.Run(async () =>
                 {
                     var gpuProcesses = measurePrograms ? new List<ProcessGpuUsage>() : null;
@@ -327,7 +378,7 @@ namespace CornerHud
         {
             base.OnPaint(e);
             e.Graphics.ScaleTransform(scale, scale);
-            view.Draw(e.Graphics, history, mode, ranking, fps.Status, showShortcuts, startup.Enabled, shortcuts);
+            view.Draw(e.Graphics, history, mode, ranking, fps.Status, showShortcuts, startup.Enabled, shortcuts, power);
         }
 
         protected override void Dispose(bool disposingManaged)

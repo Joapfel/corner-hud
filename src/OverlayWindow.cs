@@ -34,7 +34,11 @@ namespace CornerHud
         private readonly ToolStripMenuItem detailItem;
         private readonly ToolStripMenuItem programsItem;
         private readonly ToolStripMenuItem powerItem;
+        private readonly ToolStripMenuItem barItem;
         private readonly ToolStripMenuItem cornerItem;
+        private readonly ToolStripItem[] cornerChoices;
+        private readonly ToolStripMenuItem topEdgeItem;
+        private readonly ToolStripMenuItem bottomEdgeItem;
         private readonly ToolStripMenuItem shortcutsItem;
         private readonly ToolStripMenuItem startupItem;
         private readonly HashSet<Keys> shortcuts = new HashSet<Keys>();
@@ -42,6 +46,8 @@ namespace CornerHud
         private Corner corner;
         private OverlayMode mode;
         private OverlayMode powerReturnMode;
+        private OverlayMode barReturnMode;
+        private bool barAtBottom;
         private PowerSnapshot power;
         private bool powerPending;
         private double powerRefreshAt;
@@ -51,6 +57,7 @@ namespace CornerHud
         private string connectionKey;
         private Task<Sample> pending;
         private float scale = 1;
+        private bool ShowsPrograms { get { return mode == OverlayMode.Detail || mode == OverlayMode.Programs; } }
 
         public OverlayWindow(string presentMon, IPAddress router, bool detail, StartupPreference startup)
         {
@@ -73,6 +80,7 @@ namespace CornerHud
             detailItem = new ToolStripMenuItem("Network detail", null, delegate { ToggleDetail(); }) { Checked = detail };
             programsItem = new ToolStripMenuItem("Show up to 10 programs", null, delegate { TogglePrograms(); });
             powerItem = new ToolStripMenuItem("PowerSnap", null, delegate { TogglePower(); });
+            barItem = new ToolStripMenuItem("Edge bar", null, delegate { ToggleBar(); });
             cornerItem = new ToolStripMenuItem("Move to next corner", null, delegate { NextCorner(); });
             shortcutsItem = new ToolStripMenuItem("Show shortcuts", null, delegate { ToggleShortcuts(); });
             startupItem = new ToolStripMenuItem("Start at Windows sign-in", null, delegate { ToggleStartup(); })
@@ -81,12 +89,20 @@ namespace CornerHud
             menu.Items.Add(detailItem);
             menu.Items.Add(programsItem);
             menu.Items.Add(powerItem);
+            menu.Items.Add(barItem);
             var position = new ToolStripMenuItem("Position");
             position.DropDownItems.Add(cornerItem);
-            position.DropDownItems.Add("Top left", null, delegate { SetCorner(Corner.TopLeft); });
-            position.DropDownItems.Add("Top right", null, delegate { SetCorner(Corner.TopRight); });
-            position.DropDownItems.Add("Bottom right", null, delegate { SetCorner(Corner.BottomRight); });
-            position.DropDownItems.Add("Bottom left", null, delegate { SetCorner(Corner.BottomLeft); });
+            cornerChoices = new[]
+            {
+                position.DropDownItems.Add("Top left", null, delegate { SetCorner(Corner.TopLeft); }),
+                position.DropDownItems.Add("Top right", null, delegate { SetCorner(Corner.TopRight); }),
+                position.DropDownItems.Add("Bottom right", null, delegate { SetCorner(Corner.BottomRight); }),
+                position.DropDownItems.Add("Bottom left", null, delegate { SetCorner(Corner.BottomLeft); })
+            };
+            topEdgeItem = new ToolStripMenuItem("Top edge", null, delegate { SetBarEdge(false); }) { Available = false, Checked = true };
+            bottomEdgeItem = new ToolStripMenuItem("Bottom edge", null, delegate { SetBarEdge(true); }) { Available = false };
+            position.DropDownItems.Add(topEdgeItem);
+            position.DropDownItems.Add(bottomEdgeItem);
             menu.Items.Add(position);
             menu.Items.Add("Next monitor", null, delegate { NextMonitor(); });
             menu.Items.Add(new ToolStripSeparator());
@@ -127,6 +143,7 @@ namespace CornerHud
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
+            RegisterShortcut(Keys.F3, barItem);
             RegisterShortcut(Keys.F4, powerItem);
             RegisterShortcut(Keys.F5, startupItem);
             RegisterShortcut(Keys.F6, shortcutsItem);
@@ -160,6 +177,7 @@ namespace CornerHud
             {
                 switch ((Keys)message.WParam.ToInt32())
                 {
+                    case Keys.F3: ToggleBar(); break;
                     case Keys.F4: TogglePower(); break;
                     case Keys.F5: ToggleStartup(); break;
                     case Keys.F6: ToggleShortcuts(); break;
@@ -189,6 +207,13 @@ namespace CornerHud
 
         private void ToggleShortcuts()
         {
+            if (mode == OverlayMode.Bar)
+            {
+                showShortcuts = true;
+                shortcutsItem.Checked = true;
+                SetMode(barReturnMode);
+                return;
+            }
             showShortcuts = !showShortcuts;
             shortcutsItem.Checked = showShortcuts;
             Place();
@@ -210,12 +235,24 @@ namespace CornerHud
 
         internal void ToggleDetail()
         {
-            SetMode(mode == OverlayMode.Compact || mode == OverlayMode.Power ? OverlayMode.Detail : OverlayMode.Compact);
+            SetMode(ShowsPrograms ? OverlayMode.Compact : OverlayMode.Detail);
         }
 
         private void TogglePrograms()
         {
             SetMode(mode == OverlayMode.Programs ? OverlayMode.Detail : OverlayMode.Programs);
+        }
+
+        private void ToggleBar()
+        {
+            if (mode == OverlayMode.Bar)
+            {
+                SetMode(barReturnMode);
+                return;
+            }
+            if (mode != OverlayMode.Power || powerReturnMode != OverlayMode.Bar)
+                barReturnMode = mode;
+            SetMode(OverlayMode.Bar);
         }
 
         private async void TogglePower()
@@ -225,7 +262,8 @@ namespace CornerHud
                 SetMode(powerReturnMode);
                 return;
             }
-            powerReturnMode = mode;
+            if (mode != OverlayMode.Bar || barReturnMode != OverlayMode.Power)
+                powerReturnMode = mode;
             SetMode(OverlayMode.Power);
             await RefreshPowerAsync();
         }
@@ -260,8 +298,8 @@ namespace CornerHud
             ranking = ranking == ProgramRanking.Network ? ProgramRanking.CPU
                 : ranking == ProgramRanking.CPU ? ProgramRanking.GPU
                 : ranking == ProgramRanking.GPU ? ProgramRanking.InternetTotal : ProgramRanking.Network;
-            if (mode == OverlayMode.Compact || mode == OverlayMode.Power || !Visible)
-                SetMode(mode == OverlayMode.Compact || mode == OverlayMode.Power ? OverlayMode.Detail : mode);
+            if (!ShowsPrograms || !Visible)
+                SetMode(ShowsPrograms ? mode : OverlayMode.Detail);
             else
                 Invalidate();
         }
@@ -269,9 +307,16 @@ namespace CornerHud
         private void SetMode(OverlayMode next)
         {
             mode = next;
-            detailItem.Checked = mode == OverlayMode.Detail || mode == OverlayMode.Programs;
+            detailItem.Checked = ShowsPrograms;
             programsItem.Checked = mode == OverlayMode.Programs;
             powerItem.Checked = mode == OverlayMode.Power;
+            bool bar = mode == OverlayMode.Bar;
+            barItem.Checked = bar;
+            cornerItem.Text = bar ? "Switch screen edge" : "Move to next corner";
+            foreach (ToolStripItem choice in cornerChoices)
+                choice.Available = !bar;
+            topEdgeItem.Available = bar;
+            bottomEdgeItem.Available = bar;
             Place();
             if (!Visible)
                 Show();
@@ -280,7 +325,18 @@ namespace CornerHud
 
         private void NextCorner()
         {
-            SetCorner((Corner)(((int)corner + 1) % 4));
+            if (mode == OverlayMode.Bar)
+                SetBarEdge(!barAtBottom);
+            else
+                SetCorner((Corner)(((int)corner + 1) % 4));
+        }
+
+        private void SetBarEdge(bool bottom)
+        {
+            barAtBottom = bottom;
+            topEdgeItem.Checked = !bottom;
+            bottomEdgeItem.Checked = bottom;
+            Place();
         }
 
         private void SetCorner(Corner next)
@@ -301,22 +357,24 @@ namespace CornerHud
         {
             Screen screen = Array.Find(Screen.AllScreens, item => item.DeviceName == screenName) ?? Screen.PrimaryScreen;
             Rectangle area = screen.WorkingArea;
+            bool bar = mode == OverlayMode.Bar;
+            int viewWidth = bar ? HudView.BarWidth : HudView.Width;
             int viewHeight = HudView.Height(mode, showShortcuts, power);
-            int maximumHeight = HudView.Height(OverlayMode.Programs, true);
+            int maximumHeight = bar ? viewHeight : HudView.Height(OverlayMode.Programs, true);
             float dpiScale = IsHandleCreated ? Math.Max(96, GetDpiForWindow(Handle)) / 96f : 1;
             // Fit the tallest view at the same scale so expanding never changes the width.
-            scale = Math.Min(dpiScale, Math.Min(area.Width / (HudView.Width + 28f), area.Height / (maximumHeight + 28f)));
+            scale = Math.Min(dpiScale, Math.Min(area.Width / (viewWidth + 28f), area.Height / (maximumHeight + 28f)));
 
-            int width = (int)Math.Round(HudView.Width * scale);
+            int width = (int)Math.Round(viewWidth * scale);
             int height = (int)Math.Round(viewHeight * scale);
             int margin = (int)Math.Round(14 * scale);
             bool right = corner == Corner.TopRight || corner == Corner.BottomRight;
-            bool bottom = corner == Corner.BottomRight || corner == Corner.BottomLeft;
-            int x = right ? area.Right - width - margin : area.Left + margin;
+            bool bottom = bar ? barAtBottom : corner == Corner.BottomRight || corner == Corner.BottomLeft;
+            int x = bar ? area.Left + (area.Width - width) / 2 : right ? area.Right - width - margin : area.Left + margin;
             int y = bottom ? area.Bottom - height - margin : area.Top + margin;
             SetBounds(Math.Max(area.Left, x), Math.Max(area.Top, y), width, height);
 
-            using (GraphicsPath shape = HudView.Outline(width, height, 10 * scale))
+            using (GraphicsPath shape = HudView.Outline(width, height, (bar ? HudView.BarRadius : 10) * scale))
             {
                 Region old = Region;
                 Region = new Region(shape);
@@ -332,7 +390,7 @@ namespace CornerHud
 
             try
             {
-                bool measurePrograms = Visible && (mode == OverlayMode.Detail || mode == OverlayMode.Programs);
+                bool measurePrograms = Visible && ShowsPrograms;
                 pending = Task.Run(async () =>
                 {
                     var gpuProcesses = measurePrograms ? new List<ProcessGpuUsage>() : null;

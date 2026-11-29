@@ -11,6 +11,9 @@ namespace CornerHud
     internal sealed class HudView : IDisposable
     {
         public const int Width = 336;
+        public const int BarWidth = 924;
+        public const int BarRadius = 16;
+        private const int BarHeight = 94;
         private const int RightEdge = Width - 16;
         private const int CompactBodyHeight = 146;
         private const int DetailBodyHeight = 420;
@@ -20,6 +23,7 @@ namespace CornerHud
         private const int ProgramRowHeight = 16;
         private const int ShortcutFooterHeight = 36;
         private const int ShortcutRowHeight = 26;
+        private const int ExpandedShortcutHeight = 3 * ShortcutRowHeight;
         private const int ShortcutPillHeight = 20;
         private const double HistorySeconds = 60;
         public static readonly Color Background = Color.FromArgb(18, 28, 35);
@@ -30,12 +34,17 @@ namespace CornerHud
         private static readonly Color ShortcutFill = Color.FromArgb(29, 44, 53);
         private static readonly Color Wan = Color.FromArgb(164, 239, 200);
         private static readonly Color Pc = Color.FromArgb(255, 194, 133);
+        private static readonly Color BarLight = Color.FromArgb(28, 48, 56);
+        private static readonly Color BarDark = Color.FromArgb(18, 30, 40);
+        private static readonly Color BarBorder = Color.FromArgb(58, 85, 90);
         private static readonly string[] ProgramByteUnits = { "B", "KB", "MB", "GB", "TB", "PB", "EB" };
         private readonly Font label = new Font("Segoe UI", 13, FontStyle.Regular, GraphicsUnit.Pixel);
         private readonly Font small = new Font("Segoe UI", 11, FontStyle.Regular, GraphicsUnit.Pixel);
         private readonly Font value = new Font("Consolas", 13, FontStyle.Regular, GraphicsUnit.Pixel);
         private readonly Font tableValue = new Font("Consolas", 11, FontStyle.Regular, GraphicsUnit.Pixel);
         private readonly Font large = new Font("Consolas", 39, FontStyle.Bold, GraphicsUnit.Pixel);
+        private readonly Font barValue = new Font("Consolas", 34, FontStyle.Bold, GraphicsUnit.Pixel);
+        private readonly Font barPercent = new Font("Consolas", 20, FontStyle.Bold, GraphicsUnit.Pixel);
         private readonly StringFormat rightAlign = new StringFormat(StringFormat.GenericTypographic)
         {
             Alignment = StringAlignment.Far,
@@ -49,12 +58,14 @@ namespace CornerHud
 
         public static int Height(OverlayMode mode, bool showShortcuts, PowerSnapshot power = null)
         {
+            if (mode == OverlayMode.Bar)
+                return BarHeight;
             int body = DetailBodyHeight + ProgramHeaderHeight + ProgramLimit(mode) * ProgramRowHeight + 4;
             if (mode == OverlayMode.Compact)
                 body = CompactBodyHeight;
             else if (mode == OverlayMode.Power)
                 body = power == null || power.Status != null ? PowerStatusBodyHeight : PowerBodyHeight;
-            return body + ShortcutFooterHeight + (showShortcuts ? 2 * ShortcutRowHeight : 0);
+            return body + ShortcutFooterHeight + (showShortcuts ? ExpandedShortcutHeight : 0);
         }
 
         private static int ProgramLimit(OverlayMode mode)
@@ -68,6 +79,11 @@ namespace CornerHud
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             Sample current = history.Count == 0 ? new Sample() : history[history.Count - 1];
+            if (mode == OverlayMode.Bar)
+            {
+                DrawBar(g, current);
+                return;
+            }
             int height = Height(mode, showShortcuts, power);
             using (GraphicsPath shape = Outline(Width - 1, height - 1, 10))
             using (var border = new Pen(Border))
@@ -86,8 +102,59 @@ namespace CornerHud
                 }
             }
 
-            int footer = height - ShortcutFooterHeight - (showShortcuts ? 2 * ShortcutRowHeight : 0);
+            int footer = height - ShortcutFooterHeight - (showShortcuts ? ExpandedShortcutHeight : 0);
             DrawShortcuts(g, footer, mode, showShortcuts, startupEnabled, shortcuts);
+        }
+
+        private void DrawBar(Graphics g, Sample current)
+        {
+            const int performanceEnd = 322;
+            const int pcEnd = 622;
+            var bounds = new Rectangle(0, 0, BarWidth - 1, BarHeight - 1);
+            using (GraphicsPath shape = Outline(bounds.Width, bounds.Height, BarRadius))
+            using (var fill = new LinearGradientBrush(bounds, BarLight, BarDark, 12f))
+            using (var stroke = new Pen(BarBorder))
+            using (var divider = new Pen(Grid))
+            {
+                g.FillPath(fill, shape);
+                g.DrawPath(stroke, shape);
+                g.DrawLine(divider, performanceEnd, 10, performanceEnd, BarHeight - 13);
+                g.DrawLine(divider, pcEnd, 10, pcEnd, BarHeight - 13);
+            }
+
+            Text(g, "FPS", label, Muted, 18, 21);
+            Text(g, Number(current.Fps, "0"), barValue, Wan, 17, 35);
+            BarUsage(g, "CPU", current.Cpu, 118);
+            BarUsage(g, "GPU", current.Gpu, 219);
+            BarNetwork(g, "This PC", current.Network.Pc, Pc, performanceEnd + 18);
+            BarNetwork(g, "Router WAN", current.Network.Router, Wan, pcEnd + 18);
+        }
+
+        private void BarUsage(Graphics g, string name, double? usage, int x)
+        {
+            Text(g, name, label, Muted, x + 1, 21);
+            string number = Number(usage, "0");
+            Text(g, number, barValue, TextColor, x, 35);
+            if (usage.HasValue)
+            {
+                using (var format = StringFormat.GenericTypographic)
+                    Text(g, "%", barPercent, TextColor, x + g.MeasureString(number, barValue, PointF.Empty, format).Width, 49);
+            }
+        }
+
+        private void BarNetwork(Graphics g, string name, Traffic traffic, Color accent, int x)
+        {
+            Text(g, name, label, accent, x + 1, 10);
+            using (var format = StringFormat.GenericTypographic)
+                Text(g, "Mb/s", small, Muted, x + g.MeasureString(name, label, PointF.Empty, format).Width + 8, 12);
+            BarRate(g, "↓ Down", GetRate(traffic, true), x);
+            BarRate(g, "↑ Up", GetRate(traffic, false), x + 145);
+        }
+
+        private void BarRate(Graphics g, string direction, double? rate, int x)
+        {
+            Text(g, direction, label, Muted, x + 1, 28);
+            Text(g, Number(rate, rate >= 1000 ? "0" : "0.0"), barValue, TextColor, x, 44);
         }
 
         private void DrawShortcuts(Graphics g, int top, OverlayMode mode, bool expanded, bool? startupEnabled, ISet<Keys> shortcuts)
@@ -110,19 +177,21 @@ namespace CornerHud
                     return;
                 }
 
-                x = ShortcutPill(g, format, x, y, Keys.F4, shortcuts, mode == OverlayMode.Power ? "Back to HUD" : "PowerSnap",
+                x = ShortcutPill(g, format, x, y, Keys.F3, shortcuts, "Edge bar", "Bar via tray");
+                ShortcutPill(g, format, x, y, Keys.F4, shortcuts, mode == OverlayMode.Power ? "Back to HUD" : "PowerSnap",
                     mode == OverlayMode.Power ? "Back via tray" : "Power via tray");
-                ShortcutPill(g, format, x, y, Keys.F5, shortcuts,
+                y += ShortcutRowHeight;
+                x = ShortcutPill(g, format, 13, y, Keys.F5, shortcuts,
                     startupEnabled.HasValue ? (startupEnabled.Value ? "Startup on" : "Startup off") : "Toggle startup");
+                x = ShortcutPill(g, format, x, y, Keys.F6, shortcuts, "Fewer shortcuts", "Fewer via tray");
+                ShortcutPill(g, format, x, y, Keys.F7, shortcuts, "Rank order");
                 y += ShortcutRowHeight;
-                x = ShortcutPill(g, format, 13, y, Keys.F6, shortcuts, "Fewer shortcuts", "Fewer via tray");
-                x = ShortcutPill(g, format, x, y, Keys.F7, shortcuts, "Rank order");
-                ShortcutPill(g, format, x, y, Keys.F8, shortcuts, "Hide overlay", "Hide via tray");
-                y += ShortcutRowHeight;
-                x = ShortcutPill(g, format, 13, y, Keys.F9, shortcuts,
+                x = ShortcutPill(g, format, 13, y, Keys.F8, shortcuts, "Hide overlay", "Hide via tray");
+                x = ShortcutPill(g, format, x, y, Keys.F9, shortcuts,
                     mode == OverlayMode.Compact || mode == OverlayMode.Power ? "Expand detail" : "Collapse detail");
-                x = ShortcutPill(g, format, x, y, Keys.F10, shortcuts, mode == OverlayMode.Programs ? "3 programs" : "10 programs");
-                ShortcutPill(g, format, x, y, Keys.F11, shortcuts, "Next corner");
+                ShortcutPill(g, format, x, y, Keys.F10, shortcuts, mode == OverlayMode.Programs ? "3 programs" : "10 programs");
+                y += ShortcutRowHeight;
+                ShortcutPill(g, format, 13, y, Keys.F11, shortcuts, "Next corner");
             }
         }
 
@@ -491,6 +560,8 @@ namespace CornerHud
             value.Dispose();
             tableValue.Dispose();
             large.Dispose();
+            barValue.Dispose();
+            barPercent.Dispose();
             rightAlign.Dispose();
             programName.Dispose();
         }

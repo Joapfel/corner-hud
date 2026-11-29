@@ -35,7 +35,7 @@ For FPS, download the standalone Windows x64 console executable from [PresentMon
 
 The overlay is click-through and keeps keyboard focus in the game. True exclusive fullscreen can prevent Windows from displaying the overlay.
 
-The edge bar shows FPS, CPU and GPU usage, and live download and upload for both this PC and the router. It includes hints for **Ctrl+Shift+F3** to return to the detailed HUD and **Ctrl+Shift+F8** to hide the overlay. It stays centered on the selected monitor and keeps the chosen edge when you switch views.
+The edge bar shows FPS, CPU and GPU usage, and live download and upload for both this PC and the router. Its rightmost section shows **Ctrl+Shift+F3** for the detailed HUD and **Ctrl+Shift+F8** to hide the overlay. The bar sits on the right side of the selected monitor and keeps the chosen top or bottom edge when you switch views.
 
 Corner HUD opens in the edge bar by default, including when Windows starts it at sign-in. Pass **--detail** to open the detailed HUD directly. Corner HUD enables startup for your Windows user on the first launch. Press **Ctrl+Shift+F5** to turn startup off or on without closing the current overlay. Windows starts it with your regular user permissions. On systems that require administrator access for per-program traffic, launch the HUD as administrator when you need those readings.
 

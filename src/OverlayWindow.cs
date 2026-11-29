@@ -375,9 +375,9 @@ namespace CornerHud
             int width = (int)Math.Round(viewWidth * scale);
             int height = (int)Math.Round(viewHeight * scale);
             int margin = (int)Math.Round(14 * scale);
-            bool right = corner == Corner.TopRight || corner == Corner.BottomRight;
+            bool right = bar || corner == Corner.TopRight || corner == Corner.BottomRight;
             bool bottom = bar ? barAtBottom : corner == Corner.BottomRight || corner == Corner.BottomLeft;
-            int x = bar ? area.Left + (area.Width - width) / 2 : right ? area.Right - width - margin : area.Left + margin;
+            int x = right ? area.Right - width - margin : area.Left + margin;
             int y = bottom ? area.Bottom - height - margin : area.Top + margin;
             SetBounds(Math.Max(area.Left, x), Math.Max(area.Top, y), width, height);
 

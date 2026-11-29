@@ -11,10 +11,9 @@ namespace CornerHud
     internal sealed class HudView : IDisposable
     {
         public const int Width = 336;
-        public const int BarWidth = 924;
+        public const int BarWidth = 960;
         public const int BarRadius = 16;
-        private const int BarMetricsHeight = 94;
-        private const int BarHeight = BarMetricsHeight + 29;
+        private const int BarHeight = 94;
         private const int RightEdge = Width - 16;
         private const int CompactBodyHeight = 146;
         private const int DetailBodyHeight = 420;
@@ -109,8 +108,9 @@ namespace CornerHud
 
         private void DrawBar(Graphics g, Sample current, ISet<Keys> shortcuts)
         {
-            const int performanceEnd = 322;
-            const int pcEnd = 622;
+            const int performanceEnd = 282;
+            const int pcEnd = 544;
+            const int routerEnd = 806;
             var bounds = new Rectangle(0, 0, BarWidth - 1, BarHeight - 1);
             using (GraphicsPath shape = Outline(bounds.Width, bounds.Height, BarRadius))
             using (var fill = new LinearGradientBrush(bounds, BarLight, BarDark, 12f))
@@ -119,30 +119,27 @@ namespace CornerHud
             {
                 g.FillPath(fill, shape);
                 g.DrawPath(stroke, shape);
-                g.DrawLine(divider, performanceEnd, 10, performanceEnd, BarMetricsHeight - 13);
-                g.DrawLine(divider, pcEnd, 10, pcEnd, BarMetricsHeight - 13);
-                g.DrawLine(divider, 18, BarMetricsHeight - 3, BarWidth - 18, BarMetricsHeight - 3);
+                g.DrawLine(divider, performanceEnd, 10, performanceEnd, BarHeight - 13);
+                g.DrawLine(divider, pcEnd, 10, pcEnd, BarHeight - 13);
+                g.DrawLine(divider, routerEnd, 10, routerEnd, BarHeight - 13);
             }
 
             Text(g, "FPS", label, Muted, 18, 21);
             Text(g, Number(current.Fps, "0"), barValue, Wan, 17, 35);
-            BarUsage(g, "CPU", current.Cpu, 118);
-            BarUsage(g, "GPU", current.Gpu, 219);
+            BarUsage(g, "CPU", current.Cpu, 106);
+            BarUsage(g, "GPU", current.Gpu, 194);
             BarNetwork(g, "This PC", current.Network.Pc, Pc, performanceEnd + 18);
             BarNetwork(g, "Router WAN", current.Network.Router, Wan, pcEnd + 18);
 
-            const int shortcutY = BarMetricsHeight + 3;
+            const int shortcutX = routerEnd + 15;
+            bool showPrefix = shortcuts.Contains(Keys.F3) || shortcuts.Contains(Keys.F8);
             using (var format = StringFormat.GenericTypographic)
             {
-                float x = pcEnd + 8;
-                if (shortcuts.Contains(Keys.F3) || shortcuts.Contains(Keys.F8))
-                {
-                    const string prefix = OverlayWindow.ShortcutPrefix + " +";
-                    Text(g, prefix, small, Muted, x, shortcutY + 3);
-                    x += g.MeasureString(prefix, small, PointF.Empty, format).Width + 8;
-                }
-                x = ShortcutPill(g, format, x, shortcutY, Keys.F3, shortcuts, "Nerd screen", "Nerd screen via tray");
-                ShortcutPill(g, format, x, shortcutY, Keys.F8, shortcuts, "Hide overlay", "Hide via tray");
+                int y = showPrefix ? 30 : 24;
+                if (showPrefix)
+                    Text(g, OverlayWindow.ShortcutPrefix + " +", small, Muted, shortcutX + 1, 11);
+                ShortcutPill(g, format, shortcutX, y, Keys.F3, shortcuts, "Nerd screen", "Nerd screen via tray");
+                ShortcutPill(g, format, shortcutX, y + ShortcutRowHeight, Keys.F8, shortcuts, "Hide overlay", "Hide via tray");
             }
         }
 
@@ -164,7 +161,7 @@ namespace CornerHud
             using (var format = StringFormat.GenericTypographic)
                 Text(g, "Mb/s", small, Muted, x + g.MeasureString(name, label, PointF.Empty, format).Width + 8, 12);
             BarRate(g, "↓ Down", GetRate(traffic, true), x);
-            BarRate(g, "↑ Up", GetRate(traffic, false), x + 145);
+            BarRate(g, "↑ Up", GetRate(traffic, false), x + 124);
         }
 
         private void BarRate(Graphics g, string direction, double? rate, int x)

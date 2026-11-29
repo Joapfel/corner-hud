@@ -2,6 +2,10 @@
 
 A lightweight Windows overlay for FPS, CPU and GPU usage, and live network traffic. The compact HUD works on the desktop and over windowed or borderless-fullscreen games. Expand it for router and PC traffic charts and a table of CPU, GPU, and network activity by program.
 
+![Corner HUD edge bar with FPS, CPU, GPU, live PC and router traffic, and keyboard shortcuts](docs/images/edge-bar.png)
+
+*The previews on this page use sample readings.*
+
 ## Download for Windows
 
 1. Download [Corner HUD for Windows (ZIP)](https://github.com/Joapfel/corner-hud/releases/latest/download/CornerHUD-Windows-x64.zip).
@@ -51,9 +55,13 @@ Corner HUD opens in the edge bar by default, including when Windows starts it at
 
 Press **Ctrl+Shift+F4** to read the latest active interval with energy data from the Windows SleepStudy report. Launch Corner HUD as administrator to enable the report. The view shows the interval and the highest app energy estimates in Wh, followed by any reported hardware telemetry. App values are Windows estimates over that interval. Corner HUD refreshes the report at most every five minutes while the view is visible and removes its temporary XML file after reading it.
 
+<img src="docs/images/powersnap.png" width="336" alt="PowerSnap showing a 15-minute interval with estimated energy by app and CPU package telemetry in watt-hours">
+
 Hardware telemetry depends on the meters the system exposes. CPU package readings include the cores, so the view suppresses overlapping per-core entries when a package reading is available. External screens and USB peripherals require their own metering for individual consumption figures.
 
 ## What the readings mean
+
+<img src="docs/images/detailed-hud.png" width="336" alt="Detailed HUD with 60-second PC and router traffic charts, usage totals, and a ranked table of CPU, GPU, and network activity by program">
 
 - **Router WAN** shows whole-home traffic reported by a FRITZ!Box through its local, read-only UPnP IGD statistics. The HUD checks the private IPv4 gateways of active interfaces, so it can find the local router while the PC uses a VPN. Pass `--router` followed by the FRITZ!Box's private IPv4 address to select it manually. The router series shows a gap if the service is unavailable.
 - **This PC** uses byte counters for Windows' selected IPv4 network adapter. These counters can include local transfers and VPN traffic. Router and PC should be compared over several seconds because their measurements use different sampling windows.

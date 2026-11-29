@@ -13,7 +13,8 @@ namespace CornerHud
         public const int Width = 336;
         public const int BarWidth = 924;
         public const int BarRadius = 16;
-        private const int BarHeight = 94;
+        private const int BarMetricsHeight = 94;
+        private const int BarHeight = BarMetricsHeight + 29;
         private const int RightEdge = Width - 16;
         private const int CompactBodyHeight = 146;
         private const int DetailBodyHeight = 420;
@@ -81,7 +82,7 @@ namespace CornerHud
             Sample current = history.Count == 0 ? new Sample() : history[history.Count - 1];
             if (mode == OverlayMode.Bar)
             {
-                DrawBar(g, current);
+                DrawBar(g, current, shortcuts);
                 return;
             }
             int height = Height(mode, showShortcuts, power);
@@ -106,7 +107,7 @@ namespace CornerHud
             DrawShortcuts(g, footer, mode, showShortcuts, startupEnabled, shortcuts);
         }
 
-        private void DrawBar(Graphics g, Sample current)
+        private void DrawBar(Graphics g, Sample current, ISet<Keys> shortcuts)
         {
             const int performanceEnd = 322;
             const int pcEnd = 622;
@@ -118,8 +119,9 @@ namespace CornerHud
             {
                 g.FillPath(fill, shape);
                 g.DrawPath(stroke, shape);
-                g.DrawLine(divider, performanceEnd, 10, performanceEnd, BarHeight - 13);
-                g.DrawLine(divider, pcEnd, 10, pcEnd, BarHeight - 13);
+                g.DrawLine(divider, performanceEnd, 10, performanceEnd, BarMetricsHeight - 13);
+                g.DrawLine(divider, pcEnd, 10, pcEnd, BarMetricsHeight - 13);
+                g.DrawLine(divider, 18, BarMetricsHeight - 3, BarWidth - 18, BarMetricsHeight - 3);
             }
 
             Text(g, "FPS", label, Muted, 18, 21);
@@ -128,6 +130,20 @@ namespace CornerHud
             BarUsage(g, "GPU", current.Gpu, 219);
             BarNetwork(g, "This PC", current.Network.Pc, Pc, performanceEnd + 18);
             BarNetwork(g, "Router WAN", current.Network.Router, Wan, pcEnd + 18);
+
+            const int shortcutY = BarMetricsHeight + 3;
+            using (var format = StringFormat.GenericTypographic)
+            {
+                float x = pcEnd + 8;
+                if (shortcuts.Contains(Keys.F3) || shortcuts.Contains(Keys.F8))
+                {
+                    const string prefix = OverlayWindow.ShortcutPrefix + " +";
+                    Text(g, prefix, small, Muted, x, shortcutY + 3);
+                    x += g.MeasureString(prefix, small, PointF.Empty, format).Width + 8;
+                }
+                x = ShortcutPill(g, format, x, shortcutY, Keys.F3, shortcuts, "Nerd screen", "Nerd screen via tray");
+                ShortcutPill(g, format, x, shortcutY, Keys.F8, shortcuts, "Hide overlay", "Hide via tray");
+            }
         }
 
         private void BarUsage(Graphics g, string name, double? usage, int x)

@@ -46,7 +46,7 @@ namespace CornerHud
         private Corner corner;
         private OverlayMode mode;
         private OverlayMode powerReturnMode;
-        private OverlayMode barReturnMode;
+        private OverlayMode barReturnMode = OverlayMode.Detail;
         private bool barAtBottom;
         private PowerSnapshot power;
         private bool powerPending;
@@ -62,7 +62,7 @@ namespace CornerHud
         public OverlayWindow(string presentMon, IPAddress router, bool detail, StartupPreference startup)
         {
             this.startup = startup;
-            mode = detail ? OverlayMode.Detail : OverlayMode.Compact;
+            mode = detail ? OverlayMode.Detail : OverlayMode.Bar;
             network = new NetworkSampler(router);
             fps = new FrameRateSampler(presentMon);
             Text = "Corner HUD";
@@ -124,6 +124,7 @@ namespace CornerHud
                 timer.Start();
                 await RefreshSampleAsync();
             };
+            UpdateViewMenu();
             Place();
         }
 
@@ -307,20 +308,26 @@ namespace CornerHud
         private void SetMode(OverlayMode next)
         {
             mode = next;
+            UpdateViewMenu();
+            Place();
+            if (!Visible)
+                Show();
+            Invalidate();
+        }
+
+        private void UpdateViewMenu()
+        {
             detailItem.Checked = ShowsPrograms;
             programsItem.Checked = mode == OverlayMode.Programs;
             powerItem.Checked = mode == OverlayMode.Power;
             bool bar = mode == OverlayMode.Bar;
+            barItem.Text = bar ? "Back to nerd screen" : "Edge bar";
             barItem.Checked = bar;
             cornerItem.Text = bar ? "Switch screen edge" : "Move to next corner";
             foreach (ToolStripItem choice in cornerChoices)
                 choice.Available = !bar;
             topEdgeItem.Available = bar;
             bottomEdgeItem.Available = bar;
-            Place();
-            if (!Visible)
-                Show();
-            Invalidate();
         }
 
         private void NextCorner()

@@ -11,7 +11,8 @@ $output = Join-Path $PSScriptRoot 'out'
 [void](New-Item -ItemType Directory -Force -Path $output)
 $executable = Join-Path $output 'CornerHUD.exe'
 $manifest = Join-Path $PSScriptRoot 'src\app.manifest'
+$license = Join-Path $PSScriptRoot 'LICENSE'
 $sources = (Get-ChildItem -File -LiteralPath (Join-Path $PSScriptRoot 'src') -Filter '*.cs').FullName
-& $compiler /nologo /target:winexe /platform:x64 /optimize+ /warnaserror+ /codepage:65001 /r:System.Net.Http.dll /r:System.Xml.Linq.dll /r:Microsoft.VisualBasic.dll "/win32manifest:$manifest" "/out:$executable" @sources
+& $compiler /nologo /target:winexe /platform:x64 /optimize+ /warnaserror+ /codepage:65001 /r:System.Net.Http.dll /r:System.Xml.Linq.dll /r:Microsoft.VisualBasic.dll "/win32manifest:$manifest" "/resource:$license,CornerHud.LICENSE" "/out:$executable" @sources
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Write-Output $executable

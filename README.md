@@ -2,6 +2,14 @@
 
 A lightweight Windows overlay for FPS, CPU and GPU usage, and live network traffic. The compact HUD works on the desktop and over windowed or borderless-fullscreen games. Expand it for router and PC traffic charts and a table of CPU, GPU, and network activity by program.
 
+## Download for Windows
+
+1. Download [Corner HUD for Windows (ZIP)](https://github.com/Joapfel/corner-hud/releases/latest/download/CornerHUD-Windows-x64.zip).
+2. Right-click the ZIP and choose **Extract All**. Keep the extracted files together so Corner HUD can use the included PresentMon helper for FPS.
+3. Open **CornerHUD.exe**. The bar appears at the top center. Use **Ctrl+Shift+F3** for details, **Ctrl+Shift+F8** to hide or show it, and **Ctrl+Shift+F11** to move it.
+
+Use 64-bit Windows 10 or 11 with .NET Framework 4.8 or later. The [standalone executable](https://github.com/Joapfel/corner-hud/releases/latest/download/CornerHUD.exe) is also available. Keep a copy of PresentMon next to it if you want FPS readings. PowerSnap and per-program network readings may require opening Corner HUD as administrator.
+
 ## Build and run
 
 Use 64-bit Windows 10 (version 1607 or later) or Windows 11 with .NET Framework 4.8. The build uses the Windows .NET Framework compiler and has no NuGet dependencies.
@@ -56,3 +64,7 @@ Hardware telemetry depends on the meters the system exposes. CPU package reading
 - **GPU** shows the busiest Windows GPU engine across detected adapters. **FPS** uses displayed frames from the foreground app when PresentMon can see them. An em dash means the reading is unavailable or still warming up.
 
 Traffic samples live in memory and are discarded when the app closes. Program network tracing runs in compact, expanded, and hidden views so that session totals stay current. The trace checks endpoint scope and retains process attribution and byte counts. The app polls the local router and makes no internet requests.
+
+## License
+
+Corner HUD is released under the [MIT License](LICENSE). The portable download includes separate license and third-party notices for PresentMon.

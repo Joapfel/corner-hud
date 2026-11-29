@@ -37,7 +37,7 @@ Corner HUD enables startup for your Windows user on the first launch. It opens i
 
 ## What the readings mean
 
-- **Router WAN** shows whole-home traffic reported by a FRITZ!Box through its local, read-only UPnP IGD statistics. The HUD discovers the router through the active IPv4 gateway. If you're using a VPN or another gateway, pass `--router` followed by the FRITZ!Box's private IPv4 address. The router series shows a gap if the service is unavailable.
+- **Router WAN** shows whole-home traffic reported by a FRITZ!Box through its local, read-only UPnP IGD statistics. The HUD checks the private IPv4 gateways of active interfaces, so it can find the local router while the PC uses a VPN. Pass `--router` followed by the FRITZ!Box's private IPv4 address to select it manually. The router series shows a gap if the service is unavailable.
 - **This PC** uses byte counters for Windows' selected IPv4 network adapter. These counters can include local transfers and VPN traffic. Router and PC should be compared over several seconds because their measurements use different sampling windows.
 - **Network detail** shows router ping (the local hop), the adapter's link speed, and today's uploaded and downloaded bytes observed while this HUD instance runs. The totals restart when the app restarts or its network source changes. The chart scale adjusts automatically to measured traffic and is independent of the ISP plan limit.
 - **Top programs** groups processes with the same executable name. CPU usage is a share of the machine's total logical processor capacity. GPU usage is the program's busiest GPU engine, with the engine type shown when available. System and per-program GPU readings share one Windows counter query.

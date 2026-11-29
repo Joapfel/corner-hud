@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -21,7 +22,8 @@ namespace CornerHud
         private const string Envelope =
             "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\">" +
             "<s:Body><u:GetAddonInfos xmlns:u=\"" + Service + "\"/></s:Body></s:Envelope>";
-        private readonly IPAddress routerOverride;
+        private static readonly IPAddress[] NoGateways = new IPAddress[0];
+        private readonly IPAddress[] routerOverride;
         private readonly Stopwatch clock = Stopwatch.StartNew();
         private readonly HttpClient http = new HttpClient(new HttpClientHandler
         {
@@ -33,47 +35,49 @@ namespace CornerHud
         private string adapterId;
         private Bytes previousPc;
         private double previousPcTime;
+        private IPAddress[] previousTargets = NoGateways;
         private IPAddress gateway;
         private Uri controlUrl;
-        private string routerStatus = "Looking for FRITZ!Box";
         private double nextDiscovery;
 
         public NetworkSampler(IPAddress routerOverride)
         {
-            this.routerOverride = routerOverride;
+            if (routerOverride != null)
+                this.routerOverride = IsPrivateIpv4(routerOverride) ? new[] { routerOverride } : NoGateways;
         }
 
         public async Task<NetworkSample> ReadAsync()
         {
             NetworkInterface adapter;
-            IPAddress detectedGateway;
-            try { GetRoute(out adapter, out detectedGateway); }
+            IPAddress[] gateways;
+            try { gateways = GetRoute(out adapter); }
             catch (NetworkInformationException)
             {
                 adapter = null;
-                detectedGateway = null;
+                gateways = NoGateways;
             }
-            IPAddress target = routerOverride ?? detectedGateway;
-            if (!Equals(gateway, target))
+            IPAddress[] targets = routerOverride ?? gateways;
+            if (!targets.SequenceEqual(previousTargets))
             {
-                gateway = target;
-                controlUrl = null;
+                previousTargets = targets;
                 nextDiscovery = 0;
-                routerUsage.Reset();
-                routerStatus = "Looking for FRITZ!Box";
+                if (gateway != null && !targets.Contains(gateway))
+                {
+                    gateway = null;
+                    controlUrl = null;
+                    routerUsage.Reset();
+                }
             }
 
-            var sample = new NetworkSample
-            {
-                ConnectionKey = (adapter == null ? "" : adapter.Id) + "|" + target
-            };
+            var sample = new NetworkSample();
             DateTime today = DateTime.Today;
             ReadPc(adapter, sample, today);
-            Task<long?> ping = PingAsync(target);
-            sample.Router = await ReadRouterAsync(target, today).ConfigureAwait(false);
-            sample.RouterPingMs = await ping.ConfigureAwait(false);
+            sample.Router = await ReadRouterAsync(targets, today).ConfigureAwait(false);
+            sample.RouterPingMs = await PingAsync(gateway).ConfigureAwait(false);
             sample.RouterToday = routerUsage.Read(today);
-            sample.RouterStatus = target == null ? "Local gateway unavailable" : routerStatus;
+            sample.RouterStatus = sample.Router != null ? "FRITZ!Box WAN" :
+                targets.Length == 0 ? "Local gateway unavailable" : "FRITZ!Box WAN service unavailable";
+            sample.ConnectionKey = (adapter == null ? "" : adapter.Id) + "|" + gateway;
             return sample;
         }
 
@@ -115,27 +119,40 @@ namespace CornerHud
             }
         }
 
-        private async Task<Traffic> ReadRouterAsync(IPAddress target, DateTime today)
+        private async Task<Traffic> ReadRouterAsync(IPAddress[] targets, DateTime today)
         {
-            if (target == null || !IsPrivateIpv4(target))
+            if (controlUrl != null)
+            {
+                Traffic current = await TryReadRouterAsync(gateway, controlUrl, today).ConfigureAwait(false);
+                if (current != null)
+                    return current;
+                controlUrl = null;
+                nextDiscovery = clock.Elapsed.TotalSeconds + 12;
+            }
+            if (targets.Length == 0 || clock.Elapsed.TotalSeconds < nextDiscovery)
                 return null;
 
+            // The Internet route may use a VPN. Try the private gateways of other active interfaces as well.
+            foreach (IPAddress target in targets)
+            {
+                Traffic reading = await TryReadRouterAsync(target, null, today).ConfigureAwait(false);
+                if (reading != null)
+                    return reading;
+            }
+            nextDiscovery = clock.Elapsed.TotalSeconds + 12;
+            return null;
+        }
+
+        private async Task<Traffic> TryReadRouterAsync(IPAddress target, Uri endpoint, DateTime today)
+        {
             try
             {
-                if (controlUrl == null)
-                {
-                    if (clock.Elapsed.TotalSeconds < nextDiscovery)
-                        return null;
-                    nextDiscovery = clock.Elapsed.TotalSeconds + 12;
-                    controlUrl = await DiscoverRouterAsync(target).ConfigureAwait(false);
-                    if (controlUrl == null)
-                    {
-                        routerStatus = "FRITZ!Box WAN service unavailable";
-                        return null;
-                    }
-                }
+                if (endpoint == null)
+                    endpoint = await DiscoverRouterAsync(target).ConfigureAwait(false);
+                if (endpoint == null)
+                    return null;
 
-                using (var request = new HttpRequestMessage(HttpMethod.Post, controlUrl))
+                using (var request = new HttpRequestMessage(HttpMethod.Post, endpoint))
                 {
                     request.Headers.Add("SOAPAction", "\"" + Service + "#GetAddonInfos\"");
                     request.Content = new StringContent(Envelope, Encoding.UTF8, "text/xml");
@@ -144,16 +161,21 @@ namespace CornerHud
                         response.EnsureSuccessStatusCode();
                         XDocument xml = await ReadXmlAsync(response).ConfigureAwait(false);
                         ulong down, up;
-                        if (ReadUnsigned(xml, "NewX_AVM_DE_TotalBytesReceived64", out down) &&
-                            ReadUnsigned(xml, "NewX_AVM_DE_TotalBytesSent64", out up))
-                            routerUsage.Add(today, new Bytes(down, up));
+                        if (!ReadUnsigned(xml, "NewByteReceiveRate", out down) ||
+                            !ReadUnsigned(xml, "NewByteSendRate", out up))
+                            return null;
 
-                        if (ReadUnsigned(xml, "NewByteReceiveRate", out down) &&
-                            ReadUnsigned(xml, "NewByteSendRate", out up))
+                        if (!Equals(gateway, target))
                         {
-                            routerStatus = "FRITZ!Box WAN";
-                            return new Traffic(down * 8e-6, up * 8e-6);
+                            gateway = target;
+                            routerUsage.Reset();
                         }
+                        controlUrl = endpoint;
+                        ulong totalDown, totalUp;
+                        if (ReadUnsigned(xml, "NewX_AVM_DE_TotalBytesReceived64", out totalDown) &&
+                            ReadUnsigned(xml, "NewX_AVM_DE_TotalBytesSent64", out totalUp))
+                            routerUsage.Add(today, new Bytes(totalDown, totalUp));
+                        return new Traffic(down * 8e-6, up * 8e-6);
                     }
                 }
             }
@@ -162,9 +184,6 @@ namespace CornerHud
             catch (XmlException) { }
             catch (IOException) { }
 
-            routerStatus = "FRITZ!Box WAN service unavailable";
-            controlUrl = null;
-            nextDiscovery = clock.Elapsed.TotalSeconds + 12;
             return null;
         }
 
@@ -238,10 +257,11 @@ namespace CornerHud
                 (b[0] == 192 && b[1] == 168);
         }
 
-        private static void GetRoute(out NetworkInterface adapter, out IPAddress gateway)
+        private static IPAddress[] GetRoute(out NetworkInterface adapter)
         {
             adapter = null;
-            gateway = null;
+            var gateways = new List<IPAddress>();
+            IPAddress[] preferred = NoGateways;
             uint best;
             // A routing-table lookup only. This does not send traffic to the address.
             bool found = GetBestInterface(0x01010101, out best) == 0;
@@ -258,18 +278,16 @@ namespace CornerHud
                     if (ipv4 == null)
                         continue;
 
-                    IPAddress candidate = properties.GatewayAddresses.Select(value => value.Address)
-                        .FirstOrDefault(IsPrivateIpv4);
-                    if (gateway == null && candidate != null)
-                        gateway = candidate;
+                    IPAddress[] candidates = properties.GatewayAddresses.Select(value => value.Address)
+                        .Where(IsPrivateIpv4).ToArray();
+                    gateways.AddRange(candidates);
 
                     if (found && ipv4.Index == best)
                     {
                         adapter = item;
-                        if (candidate != null)
-                            gateway = candidate;
+                        preferred = candidates;
                     }
-                    else if (adapter == null && candidate != null)
+                    else if (adapter == null && candidates.Length > 0)
                     {
                         adapter = item;
                     }
@@ -279,6 +297,7 @@ namespace CornerHud
                     continue;
                 }
             }
+            return preferred.Concat(gateways).Distinct().ToArray();
         }
 
         public void Dispose()

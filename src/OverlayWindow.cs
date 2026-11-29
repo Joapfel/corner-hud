@@ -16,7 +16,9 @@ namespace CornerHud
         private const int DpiChangedMessage = 0x02E0;
         private const uint Modifiers = 0x0002 | 0x0004 | 0x4000; // Ctrl, Shift, and no auto-repeat.
         internal const string ShortcutPrefix = "Ctrl + Shift";
-        private enum Corner { TopLeft, TopRight, BottomRight, BottomLeft }
+        private enum HudPosition { TopCenter, TopRight, BottomRight, BottomCenter, BottomLeft, TopLeft }
+        private static readonly HudPosition[] PanelPositions =
+            { HudPosition.TopLeft, HudPosition.TopRight, HudPosition.BottomRight, HudPosition.BottomLeft };
 
         private readonly NetworkSampler network;
         private readonly FrameRateSampler fps;
@@ -36,18 +38,16 @@ namespace CornerHud
         private readonly ToolStripMenuItem powerItem;
         private readonly ToolStripMenuItem barItem;
         private readonly ToolStripMenuItem cornerItem;
-        private readonly ToolStripItem[] cornerChoices;
-        private readonly ToolStripMenuItem topEdgeItem;
-        private readonly ToolStripMenuItem bottomEdgeItem;
+        private readonly ToolStripMenuItem[] positionChoices;
         private readonly ToolStripMenuItem shortcutsItem;
         private readonly ToolStripMenuItem startupItem;
         private readonly HashSet<Keys> shortcuts = new HashSet<Keys>();
         private string screenName;
-        private Corner corner;
+        private HudPosition panelPosition = HudPosition.TopLeft;
+        private HudPosition barPosition = HudPosition.TopCenter;
         private OverlayMode mode;
         private OverlayMode powerReturnMode;
         private OverlayMode barReturnMode = OverlayMode.Detail;
-        private bool barAtBottom;
         private PowerSnapshot power;
         private bool powerPending;
         private double powerRefreshAt;
@@ -81,7 +81,7 @@ namespace CornerHud
             programsItem = new ToolStripMenuItem("Show up to 10 programs", null, delegate { TogglePrograms(); });
             powerItem = new ToolStripMenuItem("PowerSnap", null, delegate { TogglePower(); });
             barItem = new ToolStripMenuItem("Edge bar", null, delegate { ToggleBar(); });
-            cornerItem = new ToolStripMenuItem("Move to next corner", null, delegate { NextCorner(); });
+            cornerItem = new ToolStripMenuItem("Move to next corner", null, delegate { NextPosition(); });
             shortcutsItem = new ToolStripMenuItem("Show shortcuts", null, delegate { ToggleShortcuts(); });
             startupItem = new ToolStripMenuItem("Start at Windows sign-in", null, delegate { ToggleStartup(); })
             { Checked = startup.Enabled == true };
@@ -92,17 +92,21 @@ namespace CornerHud
             menu.Items.Add(barItem);
             var position = new ToolStripMenuItem("Position");
             position.DropDownItems.Add(cornerItem);
-            cornerChoices = new[]
+            positionChoices = new[]
             {
-                position.DropDownItems.Add("Top left", null, delegate { SetCorner(Corner.TopLeft); }),
-                position.DropDownItems.Add("Top right", null, delegate { SetCorner(Corner.TopRight); }),
-                position.DropDownItems.Add("Bottom right", null, delegate { SetCorner(Corner.BottomRight); }),
-                position.DropDownItems.Add("Bottom left", null, delegate { SetCorner(Corner.BottomLeft); })
+                new ToolStripMenuItem("Top center"),
+                new ToolStripMenuItem("Top right"),
+                new ToolStripMenuItem("Bottom right"),
+                new ToolStripMenuItem("Bottom center"),
+                new ToolStripMenuItem("Bottom left"),
+                new ToolStripMenuItem("Top left")
             };
-            topEdgeItem = new ToolStripMenuItem("Top edge", null, delegate { SetBarEdge(false); }) { Available = false, Checked = true };
-            bottomEdgeItem = new ToolStripMenuItem("Bottom edge", null, delegate { SetBarEdge(true); }) { Available = false };
-            position.DropDownItems.Add(topEdgeItem);
-            position.DropDownItems.Add(bottomEdgeItem);
+            for (int i = 0; i < positionChoices.Length; i++)
+            {
+                HudPosition choice = (HudPosition)i;
+                positionChoices[i].Click += delegate { SetPosition(choice); };
+                position.DropDownItems.Add(positionChoices[i]);
+            }
             menu.Items.Add(position);
             menu.Items.Add("Next monitor", null, delegate { NextMonitor(); });
             menu.Items.Add(new ToolStripSeparator());
@@ -186,7 +190,7 @@ namespace CornerHud
                     case Keys.F8: ToggleVisible(); break;
                     case Keys.F9: ToggleDetail(); break;
                     case Keys.F10: TogglePrograms(); break;
-                    case Keys.F11: NextCorner(); break;
+                    case Keys.F11: NextPosition(); break;
                 }
                 return;
             }
@@ -323,32 +327,37 @@ namespace CornerHud
             bool bar = mode == OverlayMode.Bar;
             barItem.Text = bar ? "Back to nerd screen" : "Edge bar";
             barItem.Checked = bar;
-            cornerItem.Text = bar ? "Switch screen edge" : "Move to next corner";
-            foreach (ToolStripItem choice in cornerChoices)
-                choice.Available = !bar;
-            topEdgeItem.Available = bar;
-            bottomEdgeItem.Available = bar;
+            cornerItem.Text = bar ? "Move bar to next position" : "Move to next corner";
+            UpdatePositionMenu();
         }
 
-        private void NextCorner()
+        private void UpdatePositionMenu()
+        {
+            bool bar = mode == OverlayMode.Bar;
+            HudPosition selected = bar ? barPosition : panelPosition;
+            for (int i = 0; i < positionChoices.Length; i++)
+            {
+                HudPosition choice = (HudPosition)i;
+                positionChoices[i].Available = bar || (choice != HudPosition.TopCenter && choice != HudPosition.BottomCenter);
+                positionChoices[i].Checked = selected == choice;
+            }
+        }
+
+        private void NextPosition()
         {
             if (mode == OverlayMode.Bar)
-                SetBarEdge(!barAtBottom);
+                SetPosition((HudPosition)(((int)barPosition + 1) % positionChoices.Length));
             else
-                SetCorner((Corner)(((int)corner + 1) % 4));
+                SetPosition(PanelPositions[(Array.IndexOf(PanelPositions, panelPosition) + 1) % PanelPositions.Length]);
         }
 
-        private void SetBarEdge(bool bottom)
+        private void SetPosition(HudPosition next)
         {
-            barAtBottom = bottom;
-            topEdgeItem.Checked = !bottom;
-            bottomEdgeItem.Checked = bottom;
-            Place();
-        }
-
-        private void SetCorner(Corner next)
-        {
-            corner = next;
+            if (mode == OverlayMode.Bar)
+                barPosition = next;
+            else
+                panelPosition = next;
+            UpdatePositionMenu();
             Place();
         }
 
@@ -369,15 +378,18 @@ namespace CornerHud
             int viewHeight = HudView.Height(mode, showShortcuts, power);
             int maximumHeight = bar ? viewHeight : HudView.Height(OverlayMode.Programs, true);
             float dpiScale = IsHandleCreated ? Math.Max(96, GetDpiForWindow(Handle)) / 96f : 1;
-            // Fit the tallest view at the same scale so expanding never changes the width.
-            scale = Math.Min(dpiScale, Math.Min(area.Width / (viewWidth + 28f), area.Height / (maximumHeight + 28f)));
+            // Fit the tallest panel at one scale and leave room for the bar to move on narrow screens.
+            float horizontalSpace = bar ? 68f : 28f;
+            scale = Math.Min(dpiScale, Math.Min(area.Width / (viewWidth + horizontalSpace), area.Height / (maximumHeight + 28f)));
 
             int width = (int)Math.Round(viewWidth * scale);
             int height = (int)Math.Round(viewHeight * scale);
             int margin = (int)Math.Round(14 * scale);
-            bool right = bar || corner == Corner.TopRight || corner == Corner.BottomRight;
-            bool bottom = bar ? barAtBottom : corner == Corner.BottomRight || corner == Corner.BottomLeft;
-            int x = right ? area.Right - width - margin : area.Left + margin;
+            HudPosition selected = bar ? barPosition : panelPosition;
+            bool centered = selected == HudPosition.TopCenter || selected == HudPosition.BottomCenter;
+            bool right = selected == HudPosition.TopRight || selected == HudPosition.BottomRight;
+            bool bottom = selected == HudPosition.BottomRight || selected == HudPosition.BottomCenter || selected == HudPosition.BottomLeft;
+            int x = centered ? area.Left + (area.Width - width) / 2 : right ? area.Right - width - margin : area.Left + margin;
             int y = bottom ? area.Bottom - height - margin : area.Top + margin;
             SetBounds(Math.Max(area.Left, x), Math.Max(area.Top, y), width, height);
 

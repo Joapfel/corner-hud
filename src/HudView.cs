@@ -132,14 +132,16 @@ namespace CornerHud
             BarNetwork(g, "Router WAN", current.Network.Router, Wan, pcEnd + 18);
 
             const int shortcutX = routerEnd + 15;
-            bool showPrefix = shortcuts.Contains(Keys.F3) || shortcuts.Contains(Keys.F8);
+            const int row = 22;
+            bool showPrefix = shortcuts.Contains(Keys.F3) || shortcuts.Contains(Keys.F8) || shortcuts.Contains(Keys.F11);
             using (var format = StringFormat.GenericTypographic)
             {
-                int y = showPrefix ? 30 : 24;
+                int y = showPrefix ? 23 : 15;
                 if (showPrefix)
-                    Text(g, OverlayWindow.ShortcutPrefix + " +", small, Muted, shortcutX + 1, 11);
+                    Text(g, OverlayWindow.ShortcutPrefix + " +", small, Muted, shortcutX + 1, 6);
                 ShortcutPill(g, format, shortcutX, y, Keys.F3, shortcuts, "Nerd screen", "Nerd screen via tray");
-                ShortcutPill(g, format, shortcutX, y + ShortcutRowHeight, Keys.F8, shortcuts, "Hide overlay", "Hide via tray");
+                ShortcutPill(g, format, shortcutX, y + row, Keys.F8, shortcuts, "Hide overlay", "Hide via tray");
+                ShortcutPill(g, format, shortcutX, y + 2 * row, Keys.F11, shortcuts, "Move bar", "Move via tray");
             }
         }
 

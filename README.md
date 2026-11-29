@@ -29,13 +29,13 @@ For FPS, download the standalone Windows x64 console executable from [PresentMon
 | Ctrl+Shift+F8 | Show or hide the HUD |
 | Ctrl+Shift+F9 | Show or collapse network detail |
 | Ctrl+Shift+F10 | Switch the program list between three and ten rows |
-| Ctrl+Shift+F11 | Switch the bar between the top and bottom edges, or move the HUD panel clockwise through the corners |
+| Ctrl+Shift+F11 | Move the bar clockwise through six positions, or move the HUD panel clockwise through the four corners |
 | Notification area icon | Show or hide the HUD |
 | Right-click the notification area icon | Change corner or monitor, change views, toggle startup, or exit |
 
 The overlay is click-through and keeps keyboard focus in the game. True exclusive fullscreen can prevent Windows from displaying the overlay.
 
-The edge bar shows FPS, CPU and GPU usage, and live download and upload for both this PC and the router. Its rightmost section shows **Ctrl+Shift+F3** for the detailed HUD and **Ctrl+Shift+F8** to hide the overlay. The bar sits on the right side of the selected monitor and keeps the chosen top or bottom edge when you switch views.
+The edge bar shows FPS, CPU and GPU usage, and live download and upload for both this PC and the router. Its rightmost section shows **Ctrl+Shift+F3** for the detailed HUD, **Ctrl+Shift+F8** to hide the overlay, and **Ctrl+Shift+F11** to move it. The bar starts at the top center of the selected monitor. F11 cycles clockwise through top center, top right, bottom right, bottom center, bottom left, and top left. The bar keeps its position when you switch views.
 
 Corner HUD opens in the edge bar by default, including when Windows starts it at sign-in. Pass **--detail** to open the detailed HUD directly. Corner HUD enables startup for your Windows user on the first launch. Press **Ctrl+Shift+F5** to turn startup off or on without closing the current overlay. Windows starts it with your regular user permissions. On systems that require administrator access for per-program traffic, launch the HUD as administrator when you need those readings.
 

@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.Globalization;
+using System.Windows.Forms;
 
 namespace CornerHud
 {
@@ -15,13 +16,16 @@ namespace CornerHud
         private const int DetailBodyHeight = 420;
         private const int ProgramHeaderHeight = 60;
         private const int ProgramRowHeight = 16;
-        private const int ShortcutFooterHeight = 96;
+        private const int ShortcutFooterHeight = 36;
+        private const int ShortcutRowHeight = 26;
+        private const int ShortcutPillHeight = 20;
         private const double HistorySeconds = 60;
         public static readonly Color Background = Color.FromArgb(18, 28, 35);
         private static readonly Color Border = Color.FromArgb(75, 93, 101);
         private static readonly Color TextColor = Color.FromArgb(239, 245, 247);
         private static readonly Color Muted = Color.FromArgb(174, 189, 197);
         private static readonly Color Grid = Color.FromArgb(49, 65, 74);
+        private static readonly Color ShortcutFill = Color.FromArgb(29, 44, 53);
         private static readonly Color Wan = Color.FromArgb(164, 239, 200);
         private static readonly Color Pc = Color.FromArgb(255, 194, 133);
         private readonly Font label = new Font("Segoe UI", 13, FontStyle.Regular, GraphicsUnit.Pixel);
@@ -45,10 +49,11 @@ namespace CornerHud
             return mode == OverlayMode.Compact ? CompactWidth : DetailWidth;
         }
 
-        public static int Height(OverlayMode mode)
+        public static int Height(OverlayMode mode, bool showShortcuts)
         {
             return (mode == OverlayMode.Compact ? CompactBodyHeight
-                : DetailBodyHeight + ProgramHeaderHeight + ProgramLimit(mode) * ProgramRowHeight + 4) + ShortcutFooterHeight;
+                : DetailBodyHeight + ProgramHeaderHeight + ProgramLimit(mode) * ProgramRowHeight + 4)
+                + ShortcutFooterHeight + (showShortcuts ? 2 * ShortcutRowHeight : 0);
         }
 
         private static int ProgramLimit(OverlayMode mode)
@@ -57,13 +62,13 @@ namespace CornerHud
         }
 
         public void Draw(Graphics g, IList<Sample> history, OverlayMode mode, ProgramRanking ranking, string fpsStatus,
-            string hideHint, string detailHint, string programsHint, string cornerHint, string rankingHint)
+            bool showShortcuts, bool? startupEnabled, ISet<Keys> shortcuts)
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             Sample current = history.Count == 0 ? new Sample() : history[history.Count - 1];
             int width = Width(mode);
-            int height = Height(mode);
+            int height = Height(mode, showShortcuts);
             right = width - 16;
             using (GraphicsPath shape = Outline(width - 1, height - 1, 10))
             using (var border = new Pen(Border))
@@ -77,19 +82,63 @@ namespace CornerHud
                 DrawPrograms(g, current.Programs, ranking, ProgramLimit(mode));
             }
 
-            int footer = height - ShortcutFooterHeight;
-            Rule(g, footer);
-            DrawShortcut(g, "Hide overlay", hideHint, footer + 4);
-            DrawShortcut(g, mode == OverlayMode.Compact ? "Expand network detail" : "Collapse network detail", detailHint, footer + 22);
-            DrawShortcut(g, mode == OverlayMode.Programs ? "Show up to 3 programs" : "Show up to 10 programs", programsHint, footer + 40);
-            DrawShortcut(g, "Move to next corner", cornerHint, footer + 58);
-            DrawShortcut(g, "Change program ranking", rankingHint, footer + 76);
+            int footer = height - ShortcutFooterHeight - (showShortcuts ? 2 * ShortcutRowHeight : 0);
+            DrawShortcuts(g, footer, mode, showShortcuts, startupEnabled, shortcuts);
         }
 
-        private void DrawShortcut(Graphics g, string action, string shortcut, int y)
+        private void DrawShortcuts(Graphics g, int top, OverlayMode mode, bool expanded, bool? startupEnabled, ISet<Keys> shortcuts)
         {
-            Text(g, action, small, Muted, 13, y + 1);
-            Right(g, shortcut, value, TextColor, right, y);
+            Rule(g, top);
+            int y = top + 7;
+            using (var format = StringFormat.GenericTypographic)
+            {
+                float x = 13;
+                if (expanded ? shortcuts.Count > 0 : shortcuts.Contains(Keys.F8) || shortcuts.Contains(Keys.F6))
+                {
+                    string prefix = OverlayWindow.ShortcutPrefix + (expanded ? " for all" : " +");
+                    Text(g, prefix, small, Muted, x, y + 3);
+                    x += g.MeasureString(prefix, small, PointF.Empty, format).Width + 8;
+                }
+                x = ShortcutPill(g, format, x, y, Keys.F8, shortcuts, "Hide overlay", "Hide via tray");
+                ShortcutPill(g, format, x, y, Keys.F6, shortcuts, expanded ? "Fewer shortcuts" : "More shortcuts",
+                    expanded ? "Fewer via tray" : "More via tray");
+                if (!expanded)
+                    return;
+
+                y += ShortcutRowHeight;
+                x = ShortcutPill(g, format, 13, y, Keys.F9, shortcuts, mode == OverlayMode.Compact ? "Expand detail" : "Collapse detail");
+                x = ShortcutPill(g, format, x, y, Keys.F10, shortcuts, mode == OverlayMode.Programs ? "3 programs" : "10 programs");
+                ShortcutPill(g, format, x, y, Keys.F11, shortcuts, "Next corner");
+                y += ShortcutRowHeight;
+                x = ShortcutPill(g, format, 13, y, Keys.F7, shortcuts, "Change ranking");
+                ShortcutPill(g, format, x, y, Keys.F5, shortcuts,
+                    startupEnabled.HasValue ? (startupEnabled.Value ? "Startup on" : "Startup off") : "Toggle startup");
+            }
+        }
+
+        private float ShortcutPill(Graphics g, StringFormat format, float x, int y, Keys key, ISet<Keys> shortcuts,
+            string action, string trayAction = null)
+        {
+            bool available = shortcuts.Contains(key);
+            string keyText = available ? key.ToString() : "—";
+            if (!available && trayAction != null)
+            {
+                keyText = "";
+                action = trayAction;
+            }
+            float keyWidth = keyText.Length == 0 ? 0 : g.MeasureString(keyText, small, PointF.Empty, format).Width + 6;
+            float width = (float)Math.Ceiling(keyWidth + g.MeasureString(action, small, PointF.Empty, format).Width) + 16;
+            using (GraphicsPath pill = Outline(width, ShortcutPillHeight, ShortcutPillHeight / 2, x, y))
+            using (var fill = new SolidBrush(ShortcutFill))
+            using (var stroke = new Pen(Grid))
+            {
+                g.FillPath(fill, pill);
+                g.DrawPath(stroke, pill);
+            }
+            if (keyWidth > 0)
+                Text(g, keyText, small, available ? Wan : Muted, x + 7, y + 3);
+            Text(g, action, small, TextColor, x + 7 + keyWidth, y + 3);
+            return x + width + 6;
         }
 
         private void DrawPerformance(Graphics g, Sample current)
@@ -361,14 +410,14 @@ namespace CornerHud
                 g.DrawString(text, font, brush, x, y, rightAlign);
         }
 
-        internal static GraphicsPath Outline(float width, float height, float radius)
+        internal static GraphicsPath Outline(float width, float height, float radius, float x = 0, float y = 0)
         {
             float diameter = radius * 2;
             var path = new GraphicsPath();
-            path.AddArc(0, 0, diameter, diameter, 180, 90);
-            path.AddArc(width - diameter, 0, diameter, diameter, 270, 90);
-            path.AddArc(width - diameter, height - diameter, diameter, diameter, 0, 90);
-            path.AddArc(0, height - diameter, diameter, diameter, 90, 90);
+            path.AddArc(x, y, diameter, diameter, 180, 90);
+            path.AddArc(x + width - diameter, y, diameter, diameter, 270, 90);
+            path.AddArc(x + width - diameter, y + height - diameter, diameter, diameter, 0, 90);
+            path.AddArc(x, y + height - diameter, diameter, diameter, 90, 90);
             path.CloseFigure();
             return path;
         }

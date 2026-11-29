@@ -21,15 +21,19 @@ For FPS, download the standalone Windows x64 console executable from [PresentMon
 
 | Control | Action |
 | --- | --- |
+| Ctrl+Shift+F5 | Toggle startup at Windows sign-in |
+| Ctrl+Shift+F6 | Show or hide the extra shortcut hints |
 | Ctrl+Shift+F7 | Cycle the program ranking through Network, CPU, GPU, and Internet total |
 | Ctrl+Shift+F8 | Show or hide the HUD |
 | Ctrl+Shift+F9 | Show or collapse network detail |
 | Ctrl+Shift+F10 | Switch the program list between three and ten rows |
 | Ctrl+Shift+F11 | Move clockwise through all four corners of the current monitor |
 | Notification area icon | Show or hide the HUD |
-| Right-click the notification area icon | Change corner or monitor, change views, or exit |
+| Right-click the notification area icon | Change corner or monitor, change views, toggle startup, or exit |
 
 The overlay is click-through and keeps keyboard focus in the game. True exclusive fullscreen can prevent Windows from displaying the overlay.
+
+Corner HUD enables startup for your Windows user on the first launch. It opens in compact mode after sign-in. Press **Ctrl+Shift+F5** to turn startup off or on without closing the current overlay. Windows starts it with your regular user permissions. On systems that require administrator access for per-program traffic, launch the HUD as administrator when you need those readings.
 
 ## What the readings mean
 

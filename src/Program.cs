@@ -15,12 +15,16 @@ namespace CornerHud
             Application.SetCompatibleTextRenderingDefault(false);
 
             bool detail = false;
+            bool fromStartup = false;
             IPAddress router = null;
-            string presentMon = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "PresentMon.exe");
+            string defaultPresentMon = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "PresentMon.exe");
+            string presentMon = defaultPresentMon;
             for (int i = 0; i < args.Length; i++)
             {
                 if (args[i] == "--detail")
                     detail = true;
+                else if (args[i] == "--startup")
+                    fromStartup = true;
                 else if (args[i] == "--presentmon" && i + 1 < args.Length)
                     presentMon = args[++i];
                 else if (args[i] == "--router" && i + 1 < args.Length &&
@@ -39,11 +43,16 @@ namespace CornerHud
             {
                 if (!firstInstance)
                 {
-                    MessageBox.Show("Corner HUD is already running in the notification area.", "Corner HUD");
+                    if (!fromStartup)
+                        MessageBox.Show("Corner HUD is already running in the notification area.", "Corner HUD");
                     return;
                 }
 
-                using (var overlay = new OverlayWindow(presentMon, router, detail))
+                string startupOptions = router == null ? "" : " --router " + router;
+                if (presentMon != defaultPresentMon && File.Exists(presentMon))
+                    startupOptions += " --presentmon \"" + Path.GetFullPath(presentMon) + "\"";
+                var startup = new StartupPreference(Application.ExecutablePath, startupOptions, fromStartup);
+                using (var overlay = new OverlayWindow(presentMon, router, detail, startup))
                     Application.Run(overlay);
             }
         }

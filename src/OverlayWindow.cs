@@ -250,12 +250,13 @@ namespace CornerHud
         {
             Screen screen = Array.Find(Screen.AllScreens, item => item.DeviceName == screenName) ?? Screen.PrimaryScreen;
             Rectangle area = screen.WorkingArea;
-            int viewWidth = HudView.Width(mode);
             int viewHeight = HudView.Height(mode, showShortcuts);
+            int maximumHeight = HudView.Height(OverlayMode.Programs, true);
             float dpiScale = IsHandleCreated ? Math.Max(96, GetDpiForWindow(Handle)) / 96f : 1;
-            scale = Math.Min(dpiScale, Math.Min(area.Width / (viewWidth + 28f), area.Height / (viewHeight + 28f)));
+            // Fit the tallest view at the same scale so expanding never changes the width.
+            scale = Math.Min(dpiScale, Math.Min(area.Width / (HudView.Width + 28f), area.Height / (maximumHeight + 28f)));
 
-            int width = (int)Math.Round(viewWidth * scale);
+            int width = (int)Math.Round(HudView.Width * scale);
             int height = (int)Math.Round(viewHeight * scale);
             int margin = (int)Math.Round(14 * scale);
             bool right = corner == Corner.TopRight || corner == Corner.BottomRight;
